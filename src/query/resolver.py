@@ -9,9 +9,19 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.query.contracts import QueryAmbiguousError, QueryContractError
 
 
-def _entity_name(value):
-    if isinstance(value, dict): return value.get("name")
-    return value if isinstance(value, str) else None
+from src.authorization.policies import team_members
+
+
+def category(ticket):
+    value = ticket.get("category")
+    if isinstance(value, dict) and type(value.get("id")) is int and value["id"] > 0:
+        return value
+    return None
+
+
+def assignees(ticket):
+    return [member for member in team_members(ticket) or []
+            if member["role"] == "assigned" and member["id"] > 0]
 
 
 def resolve_id(tickets, field: str, value):
@@ -22,18 +32,10 @@ def resolve_id(tickets, field: str, value):
     needle = value.strip().casefold()
     found = {}
     for ticket in tickets:
-        if field == "category_id":
-            entity = ticket.get("category")
-            if isinstance(entity, dict) and type(entity.get("id")) is int:
-                name = _entity_name(entity)
-                if name: found[entity["id"]] = name
-        else:
-            team = ticket.get("team")
-            if isinstance(team, list):
-                for member in team:
-                    if isinstance(member, dict) and member.get("role") == "assigned" and member.get("type") == "User" and type(member.get("id")) is int:
-                        name = _entity_name(member)
-                        if name: found[member["id"]] = name
+        entities = (category(ticket),) if field == "category_id" else assignees(ticket)
+        for entity in entities:
+            if entity and isinstance(entity.get("name"), str) and entity["name"]:
+                found[entity["id"]] = entity["name"]
     matches = {i: name for i, name in found.items() if name.casefold() == needle}
     if not matches:
         matches = {i: name for i, name in found.items() if needle in name.casefold()}
