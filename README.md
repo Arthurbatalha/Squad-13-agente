@@ -318,3 +318,9 @@ ensaio com Gemini real depende de chave, cota e índice publicado; sem esses
 recursos ele não é declarado aprovado. Limites de histórico, iterações,
 tentativas, timeout e catálogo estão documentados em
 [docs/RAG-01.md](docs/RAG-01.md).
+
+## Consulta estruturada de chamados
+
+A CON-04 aplica filtros e calcula totais e agrupamentos por ID no
+`QueryService`. Consulte o contrato, exemplos e o procedimento de ensaio
+em [CON-04](docs/CON-04.md).

@@ -14,9 +14,9 @@ from src.query.contracts import QueryContractError, QueryAmbiguousError
 from src.query.service import QueryService
 
 TICKETS = [
- {"id": 1, "name": "Erro A", "status": {"name": "Novo"}, "category": {"id": 10, "name": "Rede"}, "date": "2026-02-01", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":101,"name":"Cliente A"},{"role":"assigned","type":"User","id":7,"name":"Ana"}]},
- {"id": 2, "name": "Erro B", "status": {"name": "Fechado"}, "category": {"id": 20, "name": "Hardware"}, "date": "2026-03-15", "date_close": "2026-03-16", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":101,"name":"Cliente A"},{"role":"assigned","type":"User","id":8,"name":"Bruno"}]},
- {"id": 3, "name": "Outro", "status": {"name": "Novo"}, "category": {"id": 10, "name": "Rede"}, "date": "2026-02-02", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":102,"name":"Cliente B"},{"role":"assigned","type":"User","id":7,"name":"Ana"}]},
+ {"id": 1, "name": "Erro A", "status": {"name": "Novo"}, "category": {"id": 10, "name": "Rede"}, "date": "2026-02-01T12:00:00Z", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":101,"name":"Cliente A"},{"role":"assigned","type":"User","id":7,"name":"Ana"}]},
+ {"id": 2, "name": "Erro B", "status": {"name": "Fechado"}, "category": {"id": 20, "name": "Hardware"}, "date": "2026-03-15T12:00:00Z", "date_close": "2026-03-16", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":101,"name":"Cliente A"},{"role":"assigned","type":"User","id":8,"name":"Bruno"}]},
+ {"id": 3, "name": "Outro", "status": {"name": "Novo"}, "category": {"id": 10, "name": "Rede"}, "date": "2026-02-02T12:00:00Z", "is_deleted": "0", "team": [{"role":"requester","type":"User","id":102,"name":"Cliente B"},{"role":"assigned","type":"User","id":7,"name":"Ana"}]},
 ]
 class FakeGLPI:
  def search_all(self, endpoint, start=0, limit=25):
@@ -37,7 +37,7 @@ def test_list_filters_combine_and_resolve_name(queries):
  assert r["filters_applied"]["category_id"] == 10
 
 def test_empty_is_distinct(queries):
- r=queries.list(CLIENT,{"resource":"ticket","filters":{"status":"Inexistente"}})
+ r=queries.list(CLIENT,{"resource":"ticket","filters":{"status":"Fechado","category_id":10}})
  assert r["status"] == "empty" and r["data"] == []
 
 def test_stats_count_and_grouping(queries):

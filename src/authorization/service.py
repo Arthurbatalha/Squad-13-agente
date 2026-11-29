@@ -81,7 +81,7 @@ class AuthorizationService:
 
     def _collection(self, endpoint):
         items = self._glpi.search_all(endpoint)
-        if not isinstance(items, GLPICollection) or items.complete is not True:
+        if not isinstance(items, GLPICollection) or items.complete is not True or items.total != len(items):
             raise GLPIProtocolError(f"Coleção incompleta em {endpoint}.")
         return items
 

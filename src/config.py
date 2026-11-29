@@ -32,6 +32,7 @@ class AppSettings:
     rag_max_prompt_tokens: int = 8192
     rag_max_history_messages: int = 20
     rag_agent_recursion_limit: int = 8
+    glpi_source_timezone: ZoneInfo | None = None
 
 
 def _read(name: str) -> str | None:
@@ -55,6 +56,12 @@ def load_settings(*, require_glpi: bool = False) -> AppSettings:
             "Use um fuso IANA, por exemplo America/Fortaleza, "
             "e instale tzdata quando necessário."
         ) from exc
+
+    source_name = _read("GLPI_SOURCE_TIMEZONE")
+    try:
+        source_timezone = ZoneInfo(source_name) if source_name else None
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("GLPI_SOURCE_TIMEZONE deve ser um fuso IANA válido.") from exc
 
     values = {
         name: _read(name)
@@ -84,6 +91,7 @@ def load_settings(*, require_glpi: bool = False) -> AppSettings:
         glpi_password=_read("GLPI_PASSWORD") or "glpi",
         app_timezone=timezone_name,
         timezone=timezone,
+        glpi_source_timezone=source_timezone,
         gemini_api_key=_read("GEMINI_API_KEY"),
         gemini_model=_read("GEMINI_MODEL") or "gemini-3.1-flash-lite",
         gemini_timeout_seconds=float(_read("GEMINI_TIMEOUT_SECONDS") or "30"),
