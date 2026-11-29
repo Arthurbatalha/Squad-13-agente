@@ -68,7 +68,7 @@ class PendingAction(StrictModel):
 # Fontes e respostas da conversa
 # --------------------------------------------------------------------------
 class Source(StrictModel):
-    source_type: Literal["article", "case"]
+    source_type: Literal["article", "case", "structured"]
     source_id: str
     title: str
     reference: str  # referência verificável (ex.: "GLPI KB #12")

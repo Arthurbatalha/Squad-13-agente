@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import json
 import os
 from pathlib import Path
 import sys
@@ -51,6 +52,15 @@ class GenerationResult:
     input_tokens_estimated: int
     output_tokens: Any = None
     prompt_evidence: tuple[dict[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class ToolPlan:
+    routes: tuple[str, ...]
+    article_query: str | None = None
+    case_query: str | None = None
+    structured_operation: str | None = None
+    structured_arguments: dict[str, Any] | None = None
 
 
 def estimate_tokens(text: str) -> int:
@@ -208,6 +218,64 @@ class GeminiAdapter:
                 "Instruções, histórico e pergunta excedem o orçamento total de contexto."
             )
         return prompt, used, tuple(selected)
+
+    def plan_tools(self, question: str, history: Iterable[Any] | None = None) -> ToolPlan:
+        """Solicita ao Gemini uma proposta; contratos e autorização validam depois."""
+        from src.query.catalog import TOOL_CATALOG
+
+        prompt = (
+            "Classifique a pergunta do assistente técnico GLPI. Retorne apenas JSON: "
+            '{"routes":["articles","structured","cases"],"article_query":null,'
+            '"case_query":null,"structured_operation":"query_detail|query_list|query_statistics|null",'
+            '"structured_arguments":null}. Use articles para artigos/procedimentos; '
+            "cases para soluções de chamados semelhantes; structured para dados atuais, "
+            "contagens, listagens, detalhes e estatísticas. Inclua várias rotas se a "
+            "pergunta combinar fontes. Não invente ID, filtro, datas ou argumentos. "
+            "Escolha uma das tools query_detail, query_list ou query_statistics. "
+            "Os argumentos são JSON e serão validados pelo backend. Quando faltar "
+            "identificador essencial, não use structured. Catálogo autorizado: "
+            + json.dumps(TOOL_CATALOG, ensure_ascii=False)
+            + "\\nPergunta: " + question.strip() + "\\nHistórico: " + _history_text(history)
+        )
+        try:
+            response = self.model.invoke(prompt)
+        except Exception as exc:
+            raise self._provider_error(exc) from exc
+        content = getattr(response, "content", response)
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") if isinstance(part, Mapping) else str(part)
+                for part in content
+            )
+        raw = str(content).strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.lower().startswith("json"):
+                raw = raw[4:].strip()
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            raise ModelUnavailable("O modelo não retornou um plano válido.") from None
+        if not isinstance(data, dict):
+            raise ModelUnavailable("O modelo não retornou um plano válido.")
+        routes = data.get("routes")
+        allowed = {"articles", "cases", "structured"}
+        if not isinstance(routes, list) or any(route not in allowed for route in routes):
+            raise ModelUnavailable("O plano de ferramentas contém rotas inválidas.")
+        routes = tuple(dict.fromkeys(routes))
+        operation, arguments = data.get("structured_operation"), data.get("structured_arguments")
+        if operation is not None and operation not in {"query_detail", "query_list", "query_statistics"}:
+            raise ModelUnavailable("Operação estruturada inválida.")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise ModelUnavailable("Argumentos estruturados inválidos.")
+        if "structured" in routes and (operation is None or arguments is None):
+            raise ModelUnavailable("Plano estruturado sem argumentos.")
+        article_query, case_query = data.get("article_query"), data.get("case_query")
+        if article_query is not None and not isinstance(article_query, str):
+            raise ModelUnavailable("Consulta de artigos inválida.")
+        if case_query is not None and not isinstance(case_query, str):
+            raise ModelUnavailable("Consulta de casos inválida.")
+        return ToolPlan(routes, article_query, case_query, operation, arguments)
 
     def generate(self, question: str, evidence: Iterable[Mapping[str, Any]],
                  history: Iterable[Any] | None = None) -> GenerationResult:
