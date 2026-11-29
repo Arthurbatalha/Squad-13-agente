@@ -18,7 +18,12 @@ import os
 from pathlib import Path
 from threading import RLock
 from typing import Any, Callable
+import sys
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+    
 from src.api.backend import ChatBackendError
 from src.api.schemas import (
     ChatReply,
@@ -30,6 +35,8 @@ from src.api.schemas import (
 )
 from src.authorization.policies import AccessDenied, Principal
 from src.authorization.service import AuthorizationService
+from src.query.service import QueryService
+from src.query.contracts import QueryContractError
 from src.model.gemini_adapter import (
     ModelAdapterError,
     ModelNotConfigured,
@@ -418,6 +425,41 @@ class RealChatBackend:
             thread_id, character_id, session_token=session_token
         )[0]
 
+    # ----- consultas estruturadas CON-01/02 ------------------------------
+    def _structured_service(self):
+        """Cria o serviço de leitura com a autorização da sessão atual."""
+        if self.authorization is None:
+            raise RuntimeError("Serviço de autorização indisponível.")
+        return QueryService(self.authorization)
+
+    @staticmethod
+    def _structured_call(service, principal, operation, arguments):
+        methods = {
+            "query_detail": service.detail,
+            "query_list": service.list,
+            "query_statistics": service.statistics,
+        }
+        method = methods.get(operation)
+        if method is None:
+            raise QueryContractError("Operação estruturada não permitida.")
+        return method(principal, arguments)
+
+    @staticmethod
+    def _render_structured(result):
+        """Renderiza dados retornados pelo GLPI sem criar fatos adicionais."""
+        status = result.get("status")
+        data = result.get("data")
+        operation = result.get("operation", "consulta")
+        if status == "query_failed":
+            return "A API GLPI não concluiu a consulta. Nenhum resultado foi inferido."
+        if status == "access_denied":
+            return "O chamado não está disponível no escopo autorizado desta sessão."
+        if status == "empty":
+            return "A consulta ao GLPI foi concluída e não encontrou registros no escopo e filtros informados."
+        if status not in {"success", "empty"}:
+            return "A consulta GLPI retornou um estado não reconhecido; resultado não apresentado como válido."
+        return f"Resultado da consulta ({operation}), escopo {result.get('scope', 'authorized')}:\n{data!r}"
+
     # ----- conversa ------------------------------------------------------
     def handle_message(
         self, thread_id: str, text: str, *, session_token: str | None = None
@@ -460,6 +502,127 @@ class RealChatBackend:
                 generation["result"] = result.result
                 generation["assistant_message_id"] = result.assistant_message_id
                 return result.result
+
+            # CON-02: o modelo propõe as rotas; contratos e autorização validam
+            # a execução. O front não envia um seletor de ferramenta.
+            try:
+                # CON-02: a decisão e a validação do plano pertencem ao núcleo
+                # do agente; o backend executa apenas rotas validadas.
+                plan = self.graph.plan_tools(text, history)
+            except ModelAdapterError as exc:
+                raise _model_error(exc) from None
+
+            if not plan.routes:
+                reply = TextReply(
+                    text="Não consegui identificar com segurança quais dados consultar. "
+                         "Reformule a pergunta indicando o chamado, período ou assunto.",
+                    sources=[], answer_status="no_evidence",
+                )
+                self.graph.append_turn(thread_id, text, reply.text,
+                                      assistant_metadata={"routing": "clarification"})
+                return reply
+
+            branch_results: list[tuple[str, str, list[Source], bool]] = []
+            if "articles" in plan.routes:
+                article_question = plan.article_query or text
+                try:
+                    article_outcome = respond(
+                        article_question, history=history, retrieve=retrieve, generate=generate
+                    )
+                    if article_outcome.kind == KIND_CLARIFICATION:
+                        self.graph.append_turn(
+                            thread_id, text, article_outcome.reply.question,
+                            assistant_metadata={"clarification": True},
+                        )
+                        return article_outcome.reply
+                    branch_results.append((
+                        "articles", article_outcome.reply.text,
+                        article_outcome.reply.sources,
+                        article_outcome.kind == KIND_ANSWERED,
+                    ))
+                except PermissionError:
+                    branch_results.append(("articles", "Não há evidência disponível no escopo autorizado.", [], False))
+                except _INDEX_ERRORS:
+                    branch_results.append(("articles", "A base de artigos está indisponível nesta consulta.", [], False))
+
+            if "cases" in plan.routes:
+                branch_results.append((
+                    "cases",
+                    "A busca de casos semelhantes ainda não está disponível: o índice de casos "
+                    "e a coleta de Solutions não estão integrados nesta versão.",
+                    [], False,
+                ))
+
+            if "structured" in plan.routes:
+                try:
+                    query_service = self._structured_service()
+                    structured = self._structured_call(
+                        query_service, principal, plan.structured_operation,
+                        plan.structured_arguments,
+                    )
+                    rendered = self._render_structured(structured)
+                    generated_at = structured.get("generated_at")
+                    complete = structured.get("completeness", {}).get("complete", False)
+                    structured_source = Source(
+                        source_type="structured",
+                        source_id=str(structured.get("operation", "glpi-query")),
+                        title="Consulta atual ao GLPI",
+                        reference=f"API GLPI v2 • escopo {structured.get('scope', 'não informado')} • atualizado em {generated_at or 'data não informada'}",
+                        chunk_id=None,
+                        excerpt=str(structured.get("data")),
+                    )
+                    branch_results.append((
+                        "structured", rendered, [structured_source],
+                        structured.get("status") in {"success", "empty"} and complete is True,
+                    ))
+                except (QueryContractError, ValueError, TypeError, KeyError) as exc:
+                    logger.info("Plano estruturado recusado (%s).", type(exc).__name__)
+                    branch_results.append((
+                        "structured",
+                        "A consulta estruturada foi recusada porque os argumentos propostos "
+                        "não passaram pela validação.",
+                        [], False,
+                    ))
+                except Exception as exc:
+                    logger.warning("Falha de consulta GLPI (%s).", type(exc).__name__)
+                    branch_results.append((
+                        "structured",
+                        "A consulta estruturada ao GLPI ficou indisponível.",
+                        [], False,
+                    ))
+
+            combined_text = "\\n\\n".join(result[1] for result in branch_results)
+            combined_sources = [source for result in branch_results for source in result[2]]
+            successes = sum(1 for result in branch_results if result[3])
+            partial = bool(branch_results) and 0 < successes < len(branch_results)
+            if partial:
+                combined_text += (
+                    "\\n\\nAviso: uma das fontes solicitadas ficou indisponível ou "
+                    "não retornou evidência suficiente; o resultado não foi preenchido."
+                )
+            if branch_results and successes == 0:
+                status = "index_unavailable" if any(r[0] == "articles" for r in branch_results) else "no_evidence"
+            else:
+                status = "answered"
+            reply = TextReply(
+                text=combined_text or "Não foi possível consultar as fontes solicitadas.",
+                sources=combined_sources,
+                answer_status=status,
+            )
+            metadata = {
+                "routing": list(plan.routes), "partial": partial,
+                "sources": [source.model_dump() for source in combined_sources],
+            }
+            if "assistant_message_id" in generation:
+                self.graph.replace_assistant(
+                    thread_id, generation["assistant_message_id"], reply.text,
+                    metadata=metadata,
+                )
+            else:
+                self.graph.append_turn(
+                    thread_id, text, reply.text, assistant_metadata=metadata,
+                )
+            return reply
 
             def retrieve_excerpts():
                 """Entrega apenas os trechos publicados; não sintetiza resposta factual."""

@@ -22,6 +22,12 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from typing import Optional
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.api.backend import ChatBackendError
 from src.glpi_integration.GLPI_Client import GLPICollection

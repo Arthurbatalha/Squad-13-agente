@@ -143,6 +143,52 @@ class RAGGenerationGraph:
             self.adapter = GeminiAdapter.from_env()
         return self.adapter
 
+    def plan_tools(self, question: str, history=None):
+        """Planeja ferramentas CON-02 no núcleo do agente e valida contratos.
+
+        O modelo apenas propõe a rota e os argumentos. O backend continua
+        responsável por autorização e execução; nenhuma ferramenta de escrita
+        é incluída no catálogo desta task.
+        """
+        from src.model.gemini_adapter import ToolPlan
+        from src.query.contracts import DetailQuery, ListQuery, StatisticsQuery
+
+        if not isinstance(question, str) or not question.strip():
+            raise ValueError("Pergunta vazia não pode ser roteada.")
+        planner = self._adapter()
+        propose = getattr(planner, "plan_tools", None)
+        if not callable(propose):
+            # Compatibilidade com adaptadores determinísticos/RAG-01 antigos.
+            return ToolPlan(routes=("articles",), article_query=question.strip())
+        plan = propose(question.strip(), history)
+        if not isinstance(plan, ToolPlan):
+            raise ModelUnavailable("O planejador retornou um contrato inválido.")
+        allowed_routes = {"articles", "structured", "cases"}
+        if any(route not in allowed_routes for route in plan.routes):
+            raise ModelUnavailable("O plano contém uma rota não permitida.")
+        if len(set(plan.routes)) != len(plan.routes):
+            raise ModelUnavailable("O plano contém rotas duplicadas.")
+        if "articles" in plan.routes and plan.article_query is not None:
+            if not plan.article_query.strip():
+                raise ModelUnavailable("Consulta de artigos vazia.")
+        if "cases" in plan.routes and plan.case_query is not None:
+            if not plan.case_query.strip():
+                raise ModelUnavailable("Consulta de casos vazia.")
+        if "structured" in plan.routes:
+            operation = plan.structured_operation
+            arguments = plan.structured_arguments
+            if operation == "query_detail":
+                DetailQuery.parse(arguments)
+            elif operation == "query_list":
+                ListQuery.parse(arguments)
+            elif operation == "query_statistics":
+                StatisticsQuery.parse(arguments)
+            else:
+                raise ModelUnavailable("Operação estruturada inválida.")
+        elif plan.structured_operation is not None or plan.structured_arguments is not None:
+            raise ModelUnavailable("Argumentos estruturados sem rota estruturada.")
+        return plan
+
     @property
     def agent(self):
         if self._agent is None:
