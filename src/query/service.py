@@ -38,6 +38,11 @@ class QueryService:
         return self.authorization._authorized(principal)
 
     @staticmethod
+    def _scope(principal):
+        """Alcance explícito (Decisão 1/6): cliente vê só os seus; staff, o conjunto autorizado."""
+        return "own" if getattr(principal, "role", None) == "client" else "global"
+
+    @staticmethod
     def _envelope(operation, data, *, filters=None, scope="authorized", status="success",
                   complete=True, period=None, reference=None):
         return {"status": status, "operation": operation, "scope": scope, "data": data,
@@ -53,14 +58,19 @@ class QueryService:
             records = self._records(principal, "detail")
             ticket = next((t for t in records if t.get("id") == q.id), None)
             if ticket is None:
-                return self._envelope("query_detail", None, status="access_denied")
+                return self._envelope("query_detail", None, status="access_denied", scope=self._scope(principal))
             timeline = self.authorization._timeline(q.id)
             result = projections.project_original(principal, ticket, timeline)
+            # CON-05: todos os técnicos (assigned/User) ou ausência explícita.
+            # Só id e nome, os mesmos de `assigned_to`; nada além disso.
+            technicians = assignees(ticket)
+            result["assignees"] = [{"id": m["id"], "name": m.get("name")} for m in technicians]
+            result["assignee_status"] = "assigned" if technicians else "unassigned"
         except AccessDenied:
             raise
         except _READ_ERRORS:
-            return self._envelope("query_detail", None, status="query_failed", complete=False)
-        return self._envelope("query_detail", result)
+            return self._envelope("query_detail", None, status="query_failed", complete=False, scope=self._scope(principal))
+        return self._envelope("query_detail", result, scope=self._scope(principal))
 
     def _select(self, principal, operation, filters):
         reference = self.clock()
@@ -73,7 +83,7 @@ class QueryService:
             raise
         except _READ_ERRORS:
             return self._envelope(TOOL_NAMES[operation], None, status="query_failed",
-                                  complete=False, reference=reference)
+                                  complete=False, reference=reference, scope=self._scope(principal))
 
         filters = dict(filters)
         if records:
@@ -88,7 +98,7 @@ class QueryService:
         except (ValueError, OverflowError):
             return self._envelope(TOOL_NAMES[operation], None, filters=filters,
                                   status="query_failed", complete=False, period=period,
-                                  reference=reference)
+                                  reference=reference, scope=self._scope(principal))
         return selected, filters, period, reference
 
     def list(self, principal, arguments):
@@ -99,11 +109,14 @@ class QueryService:
         records, filters, period, reference = selection
         if not records:
             return self._envelope("query_list", [], filters=filters, status="empty",
-                                  period=period, reference=reference)
+                                  period=period, reference=reference, scope=self._scope(principal))
+        # Ordem estável por ID: a paginação de saída não depende da ordem da API.
+        records = sorted(records, key=lambda ticket: ticket["id"])
         page = records[query.offset:query.offset + query.limit]
         data = {"records": [projections.project_summary(ticket) for ticket in page],
                 "total_matching": len(records), "limit": query.limit, "offset": query.offset}
-        return self._envelope("query_list", data, filters=filters, period=period, reference=reference)
+        return self._envelope("query_list", data, filters=filters, period=period,
+                              reference=reference, scope=self._scope(principal))
 
     def statistics(self, principal, arguments):
         query = StatisticsQuery.parse(arguments)
@@ -118,7 +131,8 @@ class QueryService:
         else:
             data = self._group(records, query.metric)
         return self._envelope("query_statistics", data, filters=filters, period=period,
-                              reference=reference, status="success" if records else "empty")
+                              reference=reference, status="success" if records else "empty",
+                              scope=self._scope(principal))
 
     @staticmethod
     def _group(records, metric):
