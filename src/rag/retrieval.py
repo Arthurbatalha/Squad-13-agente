@@ -328,7 +328,7 @@ class PublishedRetrieval:
             return result(selected, "selected" if selected else "insufficient_evidence")
 
 
-def build_published_retrieval(authorization: AuthorizationService, *,
+def build_published_retrieval(authorization: AuthorizationService, *, collections=tuple(TOOLS),
                               encoder: EmbeddingService | None = None,
                               index_dir: str | Path | None = None,
                               config: RetrievalConfig = RetrievalConfig(),
@@ -340,7 +340,7 @@ def build_published_retrieval(authorization: AuthorizationService, *,
     root = Path(index_dir) if index_dir is not None else INDEX_DIR
     encoder = encoder if encoder is not None else EmbeddingService()
     return PublishedRetrieval(
-        {kind: LocalIndexStore(root, kind, embedding=encoder.config) for kind in TOOLS},
+        {kind: LocalIndexStore(root, kind, embedding=encoder.config) for kind in collections},
         authorization=authorization, encoder=encoder,
-        sync_ledgers={kind: root.parent / f"{kind}_sync_runs.sqlite3" for kind in TOOLS},
+        sync_ledgers={kind: root.parent / f"{kind}_sync_runs.sqlite3" for kind in collections},
         config=config, scope_resolver=scope_resolver)

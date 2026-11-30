@@ -48,6 +48,8 @@ from src.model.gemini_adapter import (
     ModelUnavailable,
     PromptBudgetExceeded,
 )
+from src.rag.case_answers import case_answer, failure, target_ids
+from src.rag.case_retrieval import build_case_retrieval
 from src.rag.corpus import CorpusUnavailable
 from src.rag.embeddings import (
     EmbeddingService,
@@ -82,13 +84,11 @@ logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "rag01_session"
 
-# Somente a coleção de artigos é publicada pela ING-05. Ferramentas de casos e
-# de escrita ficam explicitamente desabilitadas até as áreas seguintes.
+# As consultas estruturadas usam os contratos query_detail/list/statistics.
 DISABLED_TOOLS = frozenset({
     "get_ticket",
     "list_tickets",
     "ticket_statistics",
-    "similar_cases",
     "ranking_global",
 })
 
@@ -168,6 +168,7 @@ class RealChatBackend:
         encoder: EmbeddingService | None = None,
         authorization: AuthorizationService | None = None,
         retriever=None,
+        case_retriever=None,
         retrieval_config: RetrievalConfig | None = None,
         response_mode: str = "gemini",
     ):
@@ -182,6 +183,7 @@ class RealChatBackend:
         self.session_service_factory = session_service_factory
         self.encoder = encoder
         self.authorization = authorization
+        self.case_retriever = case_retriever
         self.retriever = retriever
         self.retrieval_config = retrieval_config or RetrievalConfig()
         self._started = False
@@ -227,8 +229,6 @@ class RealChatBackend:
                                 "Cliente GLPI indisponível no startup (%s).",
                                 type(exc).__name__,
                             )
-                    # Artigos são a coleção publicada; operações de casos e
-                    # de escrita permanecem desabilitadas nesta etapa.
                     self.authorization = AuthorizationService(
                         glpi_client, disabled_tools=DISABLED_TOOLS
                     )
@@ -236,8 +236,10 @@ class RealChatBackend:
                     self.retriever = build_published_retrieval(
                         self.authorization,
                         encoder=self.encoder,
-                        config=self.retrieval_config,
+                        config=self.retrieval_config, collections=("article",),
                     )
+                if self.case_retriever is None:
+                    self.case_retriever = build_case_retrieval(self.authorization, encoder=self.encoder, config=self.retrieval_config)
                 self._started = True
                 self._startup_error = None
             except Exception as exc:
@@ -658,7 +660,10 @@ class RealChatBackend:
                     )
                 except (ModelAdapterError, PromptBudgetExceeded) as exc:
                     logger.warning("Falha de geração (%s).", type(exc).__name__)
-                    raise _model_error(exc) from None
+                    if len(plan.routes) == 1:
+                        raise _model_error(exc) from None
+                    branch_results.append(("articles", "O Gemini ficou indisponível ao avaliar os artigos.",
+                                           [], False, "no_evidence"))
                 except PermissionError:
                     branch_results.append((
                         "articles",
@@ -677,30 +682,54 @@ class RealChatBackend:
                     ))
                 else:
                     if article_outcome.kind == KIND_CLARIFICATION:
-                        self.graph.append_turn(
-                            thread_id,
-                            text,
-                            article_outcome.reply.question,
-                            assistant_metadata={"clarification": True},
-                        )
-                        return article_outcome.reply
-                    branch_results.append((
-                        "articles",
-                        article_outcome.reply.text,
-                        article_outcome.reply.sources,
-                        article_outcome.kind == KIND_ANSWERED,
-                        article_outcome.reply.answer_status,
-                    ))
+                        if len(plan.routes) == 1:
+                            self.graph.append_turn(
+                                thread_id,
+                                text,
+                                article_outcome.reply.question,
+                                assistant_metadata={"clarification": True},
+                            )
+                            return article_outcome.reply
+                        branch_results.append(("articles", article_outcome.reply.question, [], False, "no_evidence"))
+                    else:
+                        branch_results.append((
+                            "articles",
+                            article_outcome.reply.text,
+                            article_outcome.reply.sources,
+                            article_outcome.kind == KIND_ANSWERED,
+                            article_outcome.reply.answer_status,
+                        ))
 
             if "cases" in plan.routes:
-                branch_results.append((
-                    "cases",
-                    "A busca de casos semelhantes ainda não está disponível: o índice de casos "
-                    "e a coleta de Solutions não estão integrados nesta versão.",
-                    [],
-                    False,
-                    "index_unavailable",
-                ))
+                query = plan.case_query or effective_question(text, history)
+                ids = target_ids(query)
+                if plan.routes == ("cases",):
+                    ids |= target_ids(text)
+                ambiguity = detect_ambiguity(query, history) if not ids else None
+                if len(ids) > 1 or ambiguity:
+                    clarify = (ambiguity.reply if ambiguity else
+                               ClarificationReply(question="Qual chamado devo usar como referência?"))
+                    if plan.routes == ("cases",):
+                        self.graph.append_turn(thread_id, text, clarify.question,
+                                               assistant_metadata={"clarification": True})
+                        return clarify
+                    case_reply = failure(clarify.question)
+                else:
+                    try:
+                        result = self.case_retriever.search(principal, description=query, ticket_id=next(iter(ids), None))
+                        case_reply = case_answer(text, result, self.graph.invoke)
+                    except AccessDenied:
+                        case_reply = failure("A consulta de casos está restrita para esta sessão.")
+                    except PromptBudgetExceeded:
+                        case_reply = failure()
+                    except ModelAdapterError as exc:
+                        if len(plan.routes) == 1:
+                            raise _model_error(exc) from None
+                        case_reply = failure("O Gemini ficou indisponível ao avaliar as soluções.")
+                    except _INDEX_ERRORS:
+                        case_reply = failure("A consulta de casos ainda não está disponível.", "index_unavailable")
+                branch_results.append(("cases", case_reply.text, case_reply.sources,
+                                       case_reply.answer_status == "answered", case_reply.answer_status))
 
             if "structured" in plan.routes:
                 try:

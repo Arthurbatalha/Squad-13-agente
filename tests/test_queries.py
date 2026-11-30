@@ -1003,7 +1003,7 @@ def test_mixed_question_partial_failure_when_articles_index_fails_or_cases_unava
         assert "'value': 4" in r1.text
         assert "uma das fontes solicitadas ficou indisponível" in r1.text
 
-        # Ramo cases ainda indisponível (depende de SIM-01..05); detalhe do chamado 42 é entregue.
+        # A fixture não publicou o índice de casos; o detalhe do chamado 42 é entregue.
         r2 = harness.backend.handle_message(
             info.thread_id,
             "Qual o status do chamado 42 e há casos semelhantes de VPN?",
