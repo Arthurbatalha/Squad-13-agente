@@ -14,3 +14,4 @@ data/chroma/
 data/index/
 data/article_sync.lock.sqlite3
 data/article_sync_runs.sqlite3
+task-docs/
