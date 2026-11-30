@@ -238,7 +238,7 @@ def test_two_sessions_are_isolated_and_threads_cannot_be_borrowed(tmp_path):
 
 
 def test_identity_and_catalog_cannot_be_changed_by_message_text(tmp_path):
-    harness = make_harness(tmp_path)
+    harness = make_harness(tmp_path, authorization=AuthorizationService(None, disabled_tools={"similar_cases"}))
     try:
         info, token = harness.start(42)
         text = (
@@ -256,7 +256,7 @@ def test_identity_and_catalog_cannot_be_changed_by_message_text(tmp_path):
         assert harness.sessions.model_context(token, info.thread_id)[
             "staff_user_id"
         ] == 42
-        assert set(harness.retriever.stores) == {"article", "case"}
+        assert set(harness.retriever.stores) == {"article"}
         assert not (harness.root / "index" / "case" / "ACTIVE").exists()
         with pytest.raises(ToolDenied):
             harness.authorization.authorize_tool(

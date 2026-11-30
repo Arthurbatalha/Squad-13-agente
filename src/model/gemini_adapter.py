@@ -228,7 +228,8 @@ class GeminiAdapter:
             '{"routes":["articles","structured","cases"],"article_query":null,'
             '"case_query":null,"structured_operation":"query_detail|query_list|query_statistics|null",'
             '"structured_arguments":null}. Use articles para artigos/procedimentos; '
-            "cases para soluções de chamados semelhantes; structured para dados atuais, "
+            "cases para soluções de chamados semelhantes. Em case_query preserve a descrição e, "
+            "quando houver um chamado alvo, identifique-o como chamado #ID. Use structured para dados atuais, "
             "contagens, listagens, detalhes e estatísticas. Inclua várias rotas se a "
             "pergunta combinar fontes. Não invente ID, filtro, datas ou argumentos. "
             "Escolha uma das tools query_detail, query_list ou query_statistics. "

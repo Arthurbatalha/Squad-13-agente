@@ -22,6 +22,7 @@ from src.model.gemini_adapter import GenerationResult
 from src.rag.corpus import CorpusService
 from src.rag.embeddings import EmbeddingService
 from src.rag.local_index import LocalIndexStore
+from src.rag.case_retrieval import build_case_retrieval
 from src.rag.retrieval import build_published_retrieval
 from src.session_store import init_db
 from src.sessions import SessionService
@@ -175,7 +176,7 @@ def make_harness(
         None, disabled_tools=DISABLED_TOOLS
     )
     retriever = build_published_retrieval(
-        authorization, encoder=encoder, index_dir=root / "index"
+        authorization, encoder=encoder, index_dir=root / "index", collections=("article",)
     )
     directory = DirectorySpy()
     sessions = SessionService(directory, integration_username="glpi")
@@ -197,6 +198,7 @@ def make_harness(
         encoder=encoder,
         authorization=authorization,
         retriever=retriever,
+        case_retriever=build_case_retrieval(authorization, encoder=encoder, index_dir=root / "index"),
     )
     return Harness(
         root=root,
