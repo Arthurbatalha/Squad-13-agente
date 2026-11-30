@@ -321,6 +321,12 @@ class GLPIClient:
             )
         return item
 
+    # Método dedicado para leitura da Timeline (retorna lista, não objeto)
+    def get_timeline(self, ticket_id):
+        if type(ticket_id) is not int or ticket_id <= 0:
+            raise ValueError("ticket_id deve ser um inteiro positivo.")
+        return self.search_all(f"/Assistance/Ticket/{ticket_id}/Timeline")
+
     #Método para adicionar ticket
     def add_ticket(self, title, content, category_id, priority=3):
 
