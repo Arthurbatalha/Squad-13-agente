@@ -479,4 +479,4 @@ def test_backend_staff_session_isolation_and_character_switch_invalidates_previo
         )
         assert reply_new.answer_status == "answered"
     finally:
-        harness.close()
+        harness.close() 
