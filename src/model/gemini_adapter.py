@@ -232,10 +232,18 @@ class GeminiAdapter:
             "contagens, listagens, detalhes e estatísticas. Inclua várias rotas se a "
             "pergunta combinar fontes. Não invente ID, filtro, datas ou argumentos. "
             "Escolha uma das tools query_detail, query_list ou query_statistics. "
+            "Regras de negócio (Decisão 6): status 'abertos'=1-4, 'não fechados'=1-5, "
+            "'solucionados'=5, 'fechados'=6; para abertura use date_event='date' (sem restringir "
+            "status atual em 'foram abertos'), para solução 'date_solve', para fechamento 'date_close' "
+            "(nunca use date_creation); use period='last_60_days', month='YYYY-MM' ou "
+            "date_from/date_to='YYYY-MM-DD' sempre acompanhados de date_event. "
+            "Perguntas sobre estado histórico passado sem histórico de transições "
+            "(ex.: 'quantos chamados estavam abertos em uma data passada') não podem ser "
+            "respondidas pelo status atual: retorne routes=[] sem structured. "
             "Os argumentos são JSON e serão validados pelo backend. Quando faltar "
             "identificador essencial, não use structured. Catálogo autorizado: "
             + json.dumps(TOOL_CATALOG, ensure_ascii=False)
-            + "\\nPergunta: " + question.strip() + "\\nHistórico: " + _history_text(history)
+            + "\nPergunta: " + question.strip() + "\nHistórico: " + _history_text(history)
         )
         try:
             response = self.model.invoke(prompt)
