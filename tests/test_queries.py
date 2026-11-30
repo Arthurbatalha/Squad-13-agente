@@ -18,7 +18,7 @@ import pytest
 import requests
 
 from src.api.real_backend import DISABLED_TOOLS
-from src.api.schemas import TextReply
+from src.api.schemas import ClarificationReply, TextReply
 from src.authorization.policies import Principal
 from src.authorization.service import AuthorizationService
 from src.glpi_integration.GLPI_Client import GLPIClient, GLPICollection
@@ -1039,3 +1039,81 @@ def test_historical_question_without_routes_requests_reformulation_without_calli
         assert calls == []
     finally:
         harness.close()
+
+
+def test_backend_refinement_handles_contract_error_ambiguity_access_denied_and_local_timezone(tmp_path, monkeypatch):
+    """Valida tratamento de QueryContractError, QueryAmbiguousError, AccessDenied e fuso local na resposta."""
+    raw_tickets, timelines = build_reference_dataset()
+    glpi, _ = make_paged_glpi_client(monkeypatch, raw_tickets, timelines, page_size=5)
+    auth = AuthorizationService(glpi, disabled_tools=DISABLED_TOOLS)
+    plans = [
+        # 1) Argumento estruturado inválido proposto pelo planejador -> recusado sem erro 500.
+        ToolPlan(
+            routes=("structured",),
+            structured_operation="query_statistics",
+            structured_arguments={"resource": "ticket", "metric": "count", "filters": {"date_event": "status_at"}},
+        ),
+        # 2) Nome ambíguo de técnico -> pede esclarecimento (ClarificationReply).
+        ToolPlan(
+            routes=("structured",),
+            structured_operation="query_list",
+            structured_arguments={"resource": "ticket", "filters": {"assignee_id": "a"}},
+        ),
+        # 3) Período com datas -> exibe período convertido no fuso America/Fortaleza (-03:00).
+        ToolPlan(
+            routes=("structured",),
+            structured_operation="query_statistics",
+            structured_arguments={
+                "resource": "ticket",
+                "metric": "count",
+                "filters": {"date_event": "date", "month": "2026-02"},
+            },
+        ),
+    ]
+    harness = make_harness(tmp_path, adapter=PlannedAdapter(plans), authorization=auth)
+    try:
+        info, token = harness.start(42)
+
+        rejected = harness.backend.handle_message(
+            info.thread_id, "Quantos estavam abertos ontem?", session_token=token
+        )
+        assert isinstance(rejected, TextReply) and rejected.answer_status == "no_evidence"
+        assert "validação de contrato" in rejected.text
+
+        clarification = harness.backend.handle_message(
+            info.thread_id, "Liste chamados do técnico a", session_token=token
+        )
+        assert isinstance(clarification, ClarificationReply)
+        assert "mais de uma entidade" in clarification.question
+
+        period_reply = harness.backend.handle_message(
+            info.thread_id, "Quantos chamados foram abertos em fevereiro de 2026?", session_token=token
+        )
+        assert isinstance(period_reply, TextReply) and period_reply.answer_status == "answered"
+        assert "America/Fortaleza" in period_reply.text
+        assert "2026-02-01T00:00:00-03:00" in period_reply.text
+        assert "-03:00" in period_reply.sources[0].reference
+    finally:
+        harness.close()
+
+    # 4) Ferramenta estruturada desabilitada retorna recusa explícita (no_evidence), não indisponibilidade.
+    auth_denied = AuthorizationService(glpi, disabled_tools=DISABLED_TOOLS | {"query_statistics"})
+    plan_denied = ToolPlan(
+        routes=("structured",),
+        structured_operation="query_statistics",
+        structured_arguments={"resource": "ticket", "metric": "count", "filters": {}},
+    )
+    harness_denied = make_harness(
+        tmp_path / "denied", adapter=PlannedAdapter([plan_denied]), authorization=auth_denied
+    )
+    try:
+        info_d, token_d = harness_denied.start(42)
+        denied_reply = harness_denied.backend.handle_message(
+            info_d.thread_id, "Quantos chamados existem?", session_token=token_d
+        )
+        assert isinstance(denied_reply, TextReply)
+        assert denied_reply.answer_status == "no_evidence"
+        assert "não está autorizada" in denied_reply.text
+        assert denied_reply.sources == []
+    finally:
+        harness_denied.close()
