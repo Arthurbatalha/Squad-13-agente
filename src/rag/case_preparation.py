@@ -167,6 +167,15 @@ class PreparedCase:
     solution_registered_by: dict[str, Any] | None
     sanitization_version: str = SANITIZATION_VERSION
 
+    def projection_hash(self) -> str:
+        import hashlib
+        import json
+
+        fields = [self.id, self.title, self.problem, self.solution, self.solution_id,
+                  self.solution_status, self.solution_created_at, self.solution_updated_at,
+                  self.sanitization_version]
+        return hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode()).hexdigest()
+
     def to_preparation_source(self) -> dict[str, Any]:
         """Dicionário compatível com `ING-01` (`prepare_source`) e `ING-04` (`is_source_eligible`)."""
         return {
@@ -659,6 +668,8 @@ def verify_sanitization(
             return False, f"empty_{field_name}_after_sanitization"
         if _DATA_URI_RE.search(value) or _SCRIPT_TAG_RE.search(value):
             return False, "unsafe_embedded_content"
+        if re.search(r"(?i)\b(?:senha|password|passwd|token|api[_-]?key|secret)\s*[:=]\s*\S|\bbearer\s+[\w.-]+", value):
+            return False, "residual_credential"
         if _EMAIL_RE.search(value):
             return False, "residual_email"
         if _WIN_PATH_RE.search(value) or _UNIX_PATH_RE.search(value):
@@ -800,10 +811,23 @@ def _read_complete_collection(result: Any, endpoint: str) -> GLPICollection:
     return result
 
 
+def validate_case_timeline(timeline):
+    for entry in timeline:
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("type"), str):
+            raise GLPIProtocolError("Entrada da Timeline inválida.")
+        if entry["type"] == "Solution":
+            item = entry.get("item")
+            if (not isinstance(item, Mapping) or type(item.get("id")) is not int
+                    or item["id"] <= 0 or not isinstance(item.get("content"), str)
+                    or _parse_solution_status(item.get("status"))[1] == "unknown"):
+                raise GLPIProtocolError("Solution incompleta.")
+
+
 def collect_eligible_cases(
     glpi: Any,
     *,
     known_identities: Iterable[str] = (),
+    strict: bool = False,
 ) -> CaseCollectionResult:
     """Coleta chamados do GLPI, lê Timeline apenas de candidatos 5/6 e prepara casos elegíveis."""
     tickets = _read_complete_collection(
@@ -819,10 +843,16 @@ def collect_eligible_cases(
     for ticket in tickets:
         ticket_id = ticket.get("id") if isinstance(ticket, Mapping) and type(ticket.get("id")) is int else None
         is_cand, reason = is_ticket_candidate(ticket)
+        if strict:
+            if ticket_id is None or ticket_id <= 0 or ticket_id in seen_ids:
+                raise GLPIProtocolError("Identidade de chamado inconclusiva.")
+            seen_ids.add(ticket_id)
+            if not is_cand and reason != "ineligible_status" and flag(ticket.get("is_deleted")) is not True:
+                raise GLPIProtocolError("Elegibilidade de chamado inconclusiva.")
         if not is_cand:
             retained.append((ticket_id, reason))
             continue
-        if ticket["id"] in seen_ids:
+        if not strict and ticket["id"] in seen_ids:
             raise GLPIProtocolError(f"Chamado duplicado na coleta de casos: {ticket['id']}.")
         seen_ids.add(ticket["id"])
         candidates_checked += 1
@@ -835,10 +865,14 @@ def collect_eligible_cases(
         )
         timeline = _read_complete_collection(raw_timeline, endpoint)
 
+        if strict:
+            validate_case_timeline(timeline)
         decision = prepare_case(ticket, timeline, known_identities=known_identities)
         if decision.eligible and decision.case is not None:
             cases.append(decision.case)
         else:
+            if strict and decision.reason not in {"no_solution", "empty_solution", "rejected_solution"}:
+                raise GLPIProtocolError("Validação de caso inconclusiva.")
             retained.append((decision.ticket_id, decision.reason))
 
     cases.sort(key=lambda item: item.source_id)

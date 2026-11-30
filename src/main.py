@@ -85,12 +85,12 @@ def _legacy_collection_check() -> int:
     return 0
 
 
-def _sync_articles() -> int:
+def _sync_index(factory=None) -> int:
     try:
-        run = build_default_article_sync_coordinator().run("manual")
+        run = (factory or build_default_article_sync_coordinator)().run("manual")
     except Exception as exc:
         # Não imprimir a mensagem original: pode conter URL ou dado de conexão.
-        print(f"Falha ao sincronizar artigos ({type(exc).__name__}).", file=sys.stderr)
+        print(f"Falha ao sincronizar índice ({type(exc).__name__}).", file=sys.stderr)
         return 1
 
     print(json.dumps(asdict(run), sort_keys=True, ensure_ascii=False))
@@ -101,10 +101,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Operações da aplicação GLPI")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("sync", help="sincroniza manualmente o índice de artigos")
+    commands.add_parser("sync-cases", help="publica casos técnicos solucionados")
     args = parser.parse_args(argv)
 
+    if args.command == "sync-cases":
+        from src.rag.sync_runtime import build_case_sync_coordinator
+        return _sync_index(build_case_sync_coordinator)
     if args.command == "sync":
-        return _sync_articles()
+        return _sync_index()
     return _legacy_collection_check()
 
 
@@ -112,5 +116,5 @@ if __name__ == "__main__":
     exit_code = main()
     # A verificação legada sem argumentos sempre terminava com exit code zero.
     # O comando novo precisa propagar falhas para automação e shell.
-    if len(sys.argv) > 1 and sys.argv[1] == "sync":
+    if len(sys.argv) > 1 and sys.argv[1] in {"sync", "sync-cases"}:
         raise SystemExit(exit_code)

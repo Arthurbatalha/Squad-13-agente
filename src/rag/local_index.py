@@ -250,6 +250,8 @@ class LocalIndexStore:
                 "source_id": chunk["source_id"], "source_reference": chunk["source_reference"],
                 "title": chunk["title"], "chunk_ids": [],
             })
+            if "solution_id" in chunk:
+                record.update(solution_id=chunk["solution_id"], projection_hash=chunk["projection_hash"])
             record["chunk_ids"].append(chunk["chunk_id"])
             chunks.append({"chunk_id": chunk["chunk_id"], "source_id": chunk["source_id"],
                            "content": chunk["content"], "content_hash": content_hash(chunk["content"])})
@@ -399,6 +401,7 @@ class LocalIndexStore:
             seen[entry["source_id"]].append(entry["chunk_id"])
             chunks.append({
                 "source_type": self.source_type, "source_id": entry["source_id"],
+                **{k: source[k] for k in ("solution_id", "projection_hash") if k in source},
                 "source_reference": source["source_reference"], "title": source["title"],
                 "chunk_id": entry["chunk_id"], "content": entry["content"],
                 "preparation_version": PREPARATION_VERSION,

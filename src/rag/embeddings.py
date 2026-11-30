@@ -88,7 +88,14 @@ def validate_chunks(chunks: Iterable[PreparedChunk]) -> list[PreparedChunk]:
             raise ValueError("chunk_id duplicado no corpus.")
         ids.add(copied["chunk_id"])
         identity = copied["source_type"], copied["source_id"]
-        metadata = copied["source_reference"], copied["title"]
+        if "solution_id" in chunk or "projection_hash" in chunk:
+            sid, digest = chunk.get("solution_id"), chunk.get("projection_hash")
+            if (copied["source_type"] != "case" or type(sid) is not int or sid <= 0
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)):
+                raise ValueError("Vínculo de solução inválido.")
+            copied.update(solution_id=sid, projection_hash=digest)
+        metadata = copied["source_reference"], copied["title"], copied.get("projection_hash"), copied.get("solution_id")
         if identity in sources and sources[identity] != metadata:
             raise ValueError("Metadados divergentes para a mesma fonte.")
         sources[identity] = metadata
@@ -202,6 +209,17 @@ class EmbeddingService:
         with self._lock:
             return prepare_source(source, source_type=source_type,
                                   tokenizer=self._get_model().tokenizer, max_tokens=self.config.max_tokens)
+
+    def prepare_case(self, case):
+        from src.rag.case_preparation import prepare_case_chunks
+
+        with self._lock:
+            prepared = prepare_case_chunks(case, tokenizer=self._get_model().tokenizer,
+                                           max_tokens=self.config.max_tokens)
+        if not prepared.chunks:
+            raise ValueError("Caso elegível sem trechos.")
+        digest = case.projection_hash()
+        return [dict(c, solution_id=case.solution_id, projection_hash=digest) for c in prepared.chunks]
 
     def _encode(self, texts: list[str], kind: str) -> np.ndarray:
         if not texts:

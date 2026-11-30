@@ -1,6 +1,6 @@
 """Contrato da preparação ING-01, implementado em src.rag.preparation."""
 
-from typing import Literal, Protocol, TypedDict
+from typing import NotRequired, Literal, Protocol, TypedDict
 
 
 SourceType = Literal["article", "case"]
@@ -38,6 +38,8 @@ class PreparedChunk(TypedDict):
     chunk_id: str
     content: str
     preparation_version: str
+    solution_id: NotRequired[int]
+    projection_hash: NotRequired[str]
 
 
 class PreparationTokenizer(Protocol):
