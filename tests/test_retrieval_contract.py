@@ -40,12 +40,12 @@ class CaseGLPI:
 
     def search_all(self, path):
         assert path.endswith("/Timeline"), "Recuperação não deve coletar todo o corpus."
-        return GLPICollection(path, [{"type": "Solution", "item": {"content": "Solução pública fixture"}}],
+        return GLPICollection(path, [{"type": "Solution", "item": {"id": 1, "content": "Solução pública fixture"}}],
                               total=1, pages=1)
 
 
 def ticket(source_id, *, requester=13, **overrides):
-    return {"id": source_id, "name": "Caso fixture", "content": "Problema fixture",
+    return {"id": source_id, "status": 5, "name": "Caso fixture", "content": "Problema fixture",
             "is_deleted": False, "date_solve": "2026-01-01",
             "team": [{"type": "User", "role": "requester", "id": requester}], **overrides}
 
@@ -53,6 +53,12 @@ def ticket(source_id, *, requester=13, **overrides):
 def publish(root, kind, chunks, vectors=None, config=DEFAULT_CONFIG):
     vectors = (np.stack([unit() for _ in chunks]) if chunks else np.empty((0, 384))) \
         if vectors is None else vectors
+    if kind == "case":
+        from src.rag.case_preparation import prepare_case
+
+        timeline = CaseGLPI().search_all("/Timeline")
+        chunks = [dict(c, solution_id=1, projection_hash=prepare_case(
+            ticket(c["source_id"]), timeline).case.projection_hash()) for c in chunks]
     corpus = PreparedCorpus(tuple(chunks), vectors,
                             CorpusMetadata(config, PREPARATION_VERSION, tuple(c["chunk_id"] for c in chunks)))
     store = LocalIndexStore(root, kind, embedding=config)

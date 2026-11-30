@@ -406,6 +406,8 @@ def run_sync(
                 source_reference=item["source_reference"],
                 source_type=source_type,
             )
+            if "projection_hash" in chunks[0]:
+                metadata_hash = chunks[0]["projection_hash"]
             source_id = item["id"]
 
             prepared_sources.append({

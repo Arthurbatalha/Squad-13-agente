@@ -235,7 +235,11 @@ class PublishedRetrieval:
                 source_ids = {c["source_id"] for c in active.corpus.chunks}
                 if restriction is not None:
                     source_ids &= restriction
-                allowed = self.authorization.retrieval_source_ids(principal, kind, source_ids)
+                verification = {}
+                if kind == "case":
+                    verification["case_hashes"] = {c["source_id"]: c.get("projection_hash")
+                                                   for c in active.corpus.chunks}
+                allowed = self.authorization.retrieval_source_ids(principal, kind, source_ids, **verification)
                 authorized_rows[kind] = [i for i, c in enumerate(active.corpus.chunks)
                                          if c["source_id"] in allowed]
 
@@ -338,5 +342,5 @@ def build_published_retrieval(authorization: AuthorizationService, *,
     return PublishedRetrieval(
         {kind: LocalIndexStore(root, kind, embedding=encoder.config) for kind in TOOLS},
         authorization=authorization, encoder=encoder,
-        sync_ledgers={"article": root.parent / "article_sync_runs.sqlite3"},
+        sync_ledgers={kind: root.parent / f"{kind}_sync_runs.sqlite3" for kind in TOOLS},
         config=config, scope_resolver=scope_resolver)

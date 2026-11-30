@@ -151,6 +151,8 @@ def make_glpi_article_collector(
 
 
 class LocalArticleSyncEngine:
+    source_type = "article"
+
     """Adapta ING-04 `run_sync` à interface única consumida pela ING-05."""
 
     def __init__(
@@ -161,8 +163,8 @@ class LocalArticleSyncEngine:
         encoder: EmbeddingService,
         manifest_path: str | Path | None = None,
     ):
-        if store.source_type != "article":
-            raise ValueError("LocalArticleSyncEngine exige LocalIndexStore de artigos.")
+        if store.source_type != self.source_type:
+            raise ValueError("Tipo de coleção incompatível com o motor.")
         if store.embedding != encoder.config:
             raise ValueError("Configuração do encoder difere da configuração do índice.")
         self.store = store
@@ -174,6 +176,9 @@ class LocalArticleSyncEngine:
     @property
     def index_config(self) -> Mapping[str, Any]:
         return asdict(self.store.embedding)
+
+    def prepare(self, item):
+        return self.encoder.prepare_source(item, source_type=self.source_type)
 
     def sync_articles(self, *, trigger: SyncTrigger) -> ArticleSyncReport:
         if trigger not in {"startup", "manual"}:
@@ -203,9 +208,7 @@ class LocalArticleSyncEngine:
         result = run_sync(
             store=self.store,
             collect_fn=collect,
-            prepare_fn=lambda article: self.encoder.prepare_source(
-                article, source_type="article"
-            ),
+            prepare_fn=self.prepare,
             encode_fn=self.encoder.encode_chunks,
             manifest_path=manifest_path,
         )
@@ -277,7 +280,8 @@ class SyncRunLedger:
 
         return convert(latest), convert(success)
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, scope="articles"):
+        self.scope = scope
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
@@ -285,7 +289,7 @@ class SyncRunLedger:
                 """
                 CREATE TABLE IF NOT EXISTS article_sync_runs (
                     run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    scope TEXT NOT NULL CHECK (scope = 'articles'),
+                    scope TEXT NOT NULL CHECK (scope IN ('articles', 'cases')),
                     trigger TEXT NOT NULL CHECK (trigger IN ('startup', 'manual')),
                     status TEXT NOT NULL CHECK (status IN ('running', 'published', 'no_changes', 'failed')),
                     started_at TEXT NOT NULL,
@@ -340,10 +344,10 @@ class SyncRunLedger:
                 INSERT INTO article_sync_runs (
                     scope, trigger, status, started_at,
                     active_generation, published_at, index_config_json
-                ) VALUES ('articles', ?, 'running', ?, ?, ?, ?)
+                ) VALUES (?, ?, 'running', ?, ?, ?, ?)
                 """,
                 (
-                    trigger,
+                    self.scope, trigger,
                     started_at,
                     active_generation,
                     published_at,
@@ -521,3 +525,31 @@ def build_default_article_sync_coordinator() -> ArticleSyncCoordinator:
     ledger = SyncRunLedger(INDEX_DIR.parent / "article_sync_runs.sqlite3")
     process_lock = SyncProcessLock(INDEX_DIR.parent / "article_sync.lock.sqlite3")
     return ArticleSyncCoordinator(engine, ledger, process_lock)
+
+
+class LocalCaseSyncEngine(LocalArticleSyncEngine):
+    source_type = "case"
+
+    def prepare(self, item):
+        return self.encoder.prepare_case(item["case"])
+
+
+def build_case_sync_coordinator(index_dir=None, client_factory=None, encoder=None):
+    from src.config import INDEX_DIR
+    from src.rag.case_preparation import collect_eligible_cases
+    from scripts.coletar_dados import create_client
+
+    root = Path(index_dir or INDEX_DIR)
+    encoder = encoder or EmbeddingService()
+
+    def collect():
+        result = collect_eligible_cases((client_factory or create_client)(), strict=True)
+        return IndexCollectionBatch([
+            {"id": c.id, "title": c.title, "problem": c.problem,
+             "source_reference": c.source_reference, "case": c} for c in result.cases
+        ], result.is_complete)
+
+    engine = LocalCaseSyncEngine(store=LocalIndexStore(root, "case", embedding=encoder.config),
+                                 collect_fn=collect, encoder=encoder)
+    return ArticleSyncCoordinator(engine, SyncRunLedger(root.parent / "case_sync_runs.sqlite3", scope="cases"),
+                                  SyncProcessLock(root.parent / "case_sync.lock.sqlite3"))

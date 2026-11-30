@@ -44,7 +44,7 @@ class AuthorizationService:
         if not policies.tool_allowed(principal, tool, self._disabled):
             raise ToolDenied()
 
-    def retrieval_source_ids(self, principal, source_type, source_ids) -> frozenset[int]:
+    def retrieval_source_ids(self, principal, source_type, source_ids, *, case_hashes=None) -> frozenset[int]:
         """Escopo atual do índice, antes do ranking; nunca coleta o corpus.
 
         Artigos seguem a política de base compartilhada. O catálogo de casos
@@ -66,7 +66,15 @@ class AuthorizationService:
                         or not policies.can_read_original(principal, ticket)
                         or not (ticket.get("date_solve") or ticket.get("date_close"))):
                     continue
-                if projections.project_case(ticket, self._timeline(source_id)):
+                timeline = self._timeline(source_id)
+                if case_hashes is not None:
+                    from src.rag.case_preparation import prepare_case, validate_case_timeline
+
+                    validate_case_timeline(timeline)
+                    case = prepare_case(ticket, timeline).case
+                    if case is None or case.projection_hash() != case_hashes.get(source_id):
+                        continue
+                if projections.project_case(ticket, timeline):
                     allowed.add(source_id)
             except (requests.RequestException, GLPIProtocolError, OSError,
                     AttributeError, TypeError, ValueError, KeyError):
