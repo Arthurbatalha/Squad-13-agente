@@ -24,7 +24,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-    
+
+from src.actions.pending import PendingActionStore, ActionError
+from src.actions.decision_text import parse_decision
 from src.api.backend import ChatBackendError
 from src.api.schemas import (
     ChatReply,
@@ -874,10 +876,74 @@ class RealChatBackend:
         *,
         session_token: str | None = None,
     ) -> ChatReply:
+
         with self._lock_for(thread_id):
             self._authorized(thread_id, session_token)
-            raise ChatBackendError(
-                "write_disabled",
-                "Operações de escrita não estão habilitadas nesta etapa.",
-                status_code=409,
+            self._require_ready()
+
+        try:
+            principal = Principal.from_session(
+                self.session_service,
+                session_token,
+                thread_id,
             )
+        except (AccessDenied, SessionUnavailable):
+            raise ChatBackendError(
+                "session_not_found",
+                "Sessão não encontrada.",
+                status_code=404,
+            ) from None
+
+        store = PendingActionStore(self.state_file)
+
+        try:
+            if request.decision == "yes":
+                record = store.confirm(
+                    thread_id,
+                    principal.user_id,
+                    request.action_id,
+                    request.version,
+                )
+
+                return TextReply(
+                    text=(
+                        "Confirmação registrada para a versão "
+                        f"{record['version']} da ação. "
+                        "A execução da operação ainda não foi realizada."
+                    ),
+                    sources=[],
+                    answer_status="answered",
+                )
+
+            if request.decision == "no":
+                result = store.cancel(
+                    thread_id,
+                    principal.user_id,
+                    request.action_id,
+                    request.version,
+                )
+
+                return result
+
+            if request.decision == "edit":
+                return ClarificationReply(
+                    question=(
+                        "Recebi a solicitação de alteração. "
+                        "Informe os dados completos da ação "
+                        "que deseja preparar novamente."
+                    ),
+                    options=[],
+                )
+
+            raise ChatBackendError(
+                "invalid_request",
+                "Decisão inválida.",
+                status_code=422,
+            )
+
+        except ActionError as exc:
+            raise ChatBackendError(
+                exc.code,
+                exc.message,
+                status_code=409,
+            ) from None
