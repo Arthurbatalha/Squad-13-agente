@@ -63,7 +63,12 @@ class GLPIClient:
 
     def _send_request(self, method, url, kwargs):
         try:
-            return requests.request(method, url, **kwargs)
+            if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                kwargs["allow_redirects"] = False
+            response = requests.request(method, url, **kwargs)
+            if kwargs.get("allow_redirects") is False and 300 <= response.status_code < 400:
+                raise GLPIWriteOutcomeUnknownError("Redirecionamento durante escrita.")
+            return response
         except requests.exceptions.RequestException as exc:
             if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
                 raise GLPIWriteOutcomeUnknownError(
@@ -285,7 +290,7 @@ class GLPIClient:
             response = self._secure_request(
                 "POST",
                 url,
-                json={"content": text}
+                json={"content": text, "is_private": False}
             )
 
             if response.text.strip():
