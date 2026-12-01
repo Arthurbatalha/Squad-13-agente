@@ -100,6 +100,7 @@ class WriteResultReply(StrictModel):
     action_id: str
     status: Literal["succeeded", "partial", "uncertain", "cancelled"]
     ticket_id: Optional[int] = None  # preservado em falha parcial
+    followup_id: Optional[int] = None
     message: str
 
 

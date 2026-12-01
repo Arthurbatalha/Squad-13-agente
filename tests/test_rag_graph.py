@@ -496,7 +496,7 @@ def test_auto_response_mode_uses_excerpts_without_gemini_key(monkeypatch, tmp_pa
     assert build_backend(object(), tmp_path / "state.sqlite3").response_mode == "gemini"
 
 
-def test_write_decisions_are_explicitly_disabled(tmp_path):
+def test_decision_requires_existing_action(tmp_path):
     harness = make_harness(tmp_path)
     try:
         info, token = harness.start(42)
@@ -506,7 +506,7 @@ def test_write_decisions_are_explicitly_disabled(tmp_path):
                 DecisionRequest(action_id="x", version=1, decision="yes"),
                 session_token=token,
             )
-        assert caught.value.code == "write_disabled"
+        assert caught.value.code == "no_pending_action"
         assert caught.value.status_code == 409
     finally:
         harness.close()

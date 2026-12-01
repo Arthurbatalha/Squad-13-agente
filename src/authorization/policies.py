@@ -14,6 +14,8 @@ ROLES = frozenset({"client", "staff"})
 
 # Ferramenta -> papéis que podem usá-la. O que não está aqui é negado.
 TOOL_ROLES = {
+    "open_ticket": {"staff"},
+    "add_public_followup": {"staff"},
     "get_ticket": ROLES,
     "list_tickets": ROLES,
     "ticket_statistics": ROLES,
@@ -24,7 +26,8 @@ TOOL_ROLES = {
     "search_articles": ROLES,
 }
 # Nunca liberada, nem por configuração: ranking e estatística entre usuários.
-BLOCKED_TOOLS = frozenset({"ranking_global"})
+BLOCKED_TOOLS = frozenset({"ranking_global", "update_ticket", "assign_technician",
+                           "add_solution", "add_private_followup"})
 
 
 class AccessDenied(PermissionError):
