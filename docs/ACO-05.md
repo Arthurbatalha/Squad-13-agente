@@ -101,9 +101,13 @@ Resultado obtido (mock): `test_open_ticket.py` com 14 passed e 19 subtests; os t
 
 ## 8. Evidência (preencher)
 
-- PR/commit: _______
-- Versão/configuração: _______
-- Comando executado e resultado observado: _______
-- Tipo de execução: ( ) mock ( ) integração real no laboratório ( ) ensaio com Gemini
-- Link na propriedade Evidência da task: _______
-- Revisão por outra dupla: _______
+- PR/commit: https://github.com/Arthurbatalha/Squad-13-agente/pull/29 (commit `6e357e0`, branch `feat/aco-05-abertura-completa`, base `dev_v2`)
+- Versão/configuração: Python 3.14, pytest 9.2.0, dependências de `requirements.txt`; execução local em 02/12/2026
+- Comando executado e resultado observado:
+  - `python -m pytest -q tests/test_open_ticket.py` → 14 passed, 19 subtests passed
+  - `python -m pytest -q tests/test_execution_registry.py tests/test_confirmation_graph.py tests/test_open_ticket.py` → 27 passed, 19 subtests passed
+  - `python -m pytest -q` → 795 passed, 30 skipped, 0 failed
+- Tipo de execução: (x) mock ( ) integração real no laboratório ( ) ensaio com Gemini
+- Link na propriedade Evidência da task: https://github.com/Arthurbatalha/Squad-13-agente/pull/29
+- Revisão por outra dupla: pendente
+- Teste no laboratório (GLPI real): pendente
