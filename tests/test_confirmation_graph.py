@@ -9,6 +9,7 @@ from src.authorization.service import AuthorizationService
 from src.session_store import get_action_record
 from tests.rag01_fixtures import make_harness
 from test.test_action_preview import ReadOnlyGLPI, draft
+from src.glpi_integration.GLPI_Client import GLPIClient
 
 
 class GLPI(ReadOnlyGLPI):
@@ -31,6 +32,9 @@ class GLPI(ReadOnlyGLPI):
     def add_follow_up(self, ticket, text):
         self.calls.append(("followup", ticket, text))
         return {"id": 12}
+
+
+    open_ticket = GLPIClient.open_ticket
 
 
 def backend(root, glpi):

@@ -1,6 +1,7 @@
 """Registro durável do envio. Depois do claim nenhum erro autoriza retry."""
 from src.actions.pending import ActionError
 from src.actions.preparation import prepare_open_ticket, prepare_followup
+from src.glpi_integration.GLPI_Client import TicketRequesterAssignError
 from src.api.schemas import WriteResultReply
 from src.session_store import claim_action_execution, finish_action_execution, save_ticket_receipt
 
@@ -39,12 +40,14 @@ def execute_once(record, thread, principal, token_hash, glpi, path):
     followup_id = None
     try:
         if current["operation"] == "open_ticket":
-            ticket = glpi.add_ticket(p["title"], p["description"], p["category_id"], p["priority"])
-            if type(ticket.get("id")) is not int or ticket["id"] <= 0:
-                raise ValueError("Resposta sem ID.")
+            # open_ticket valida o solicitante antes do POST, cria uma única vez e
+            # chama on_created logo após o ID confirmado (recibo durável).
+            ticket = glpi.open_ticket(
+                p["title"], p["description"], p["category_id"], p["requester_id"],
+                priority=p["priority"],
+                on_created=lambda new_id: save_ticket_receipt(aid, new_id, path),
+            )
             ticket_id = ticket["id"]
-            save_ticket_receipt(aid, ticket_id, path)
-            glpi.assign_member(ticket_id, p["requester_id"], role="requester")
         elif current["operation"] == "add_public_followup":
             ticket_id = p["ticket_id"]
             receipt = glpi.add_follow_up(ticket_id, p["text"])
@@ -52,10 +55,15 @@ def execute_once(record, thread, principal, token_hash, glpi, path):
                 followup_id = receipt["id"]
         else:
             raise ActionError("write_disabled", "Operação desabilitada.")
+    except TicketRequesterAssignError as exc:
+        # Chamado já existe: preserva o ID, registra parcial e NÃO recria nem refaz POST.
+        ticket_id = exc.ticket_id
+        status = "partial"
+        message = ("Chamado criado; confira o solicitante no GLPI. "
+                   "Não abra outro chamado para corrigir o vínculo.")
     except Exception:
-        status = "partial" if current["operation"] == "open_ticket" and ticket_id else "uncertain"
-        message = ("Chamado criado; confira o solicitante no GLPI." if status == "partial"
-                   else "Resultado do envio incerto. Confira o chamado e sua Timeline no GLPI.")
+        status = "uncertain"
+        message = "Resultado do envio incerto. Confira o chamado e sua Timeline no GLPI."
     else:
         status, message = "succeeded", "Operação registrada no GLPI."
     result = WriteResultReply(action_id=aid, status=status, ticket_id=ticket_id,
