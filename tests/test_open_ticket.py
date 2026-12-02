@@ -4,11 +4,11 @@ Rodar: python -m pytest -q tests/test_open_ticket.py
 Tudo aqui é mock: não prova integração real com o GLPI.
 """
 import unittest
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import requests
 
+from src.authorization.policies import Principal
 from src.glpi_integration.GLPI_Client import (
     GLPIClient,
     GLPITicketUnconfirmedError,
@@ -147,7 +147,7 @@ class ExecutorTests(unittest.TestCase):
         }
         with patch.multiple(execution, **mocks):
             result = execution.execute_once(
-                record, "thread", SimpleNamespace(user_id=1), "hash", glpi, "db.sqlite"
+                record, "thread", Principal.staff(1), "hash", glpi, "db.sqlite"
             )
         return result, mocks
 
