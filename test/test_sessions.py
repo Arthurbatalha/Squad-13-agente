@@ -53,6 +53,7 @@ def service():
 
 def test_selection_requires_live_eligible_character_and_projects_minimal_fields(service):
     assert service.staff_options() == {42: "ana.ribeiro", 87: "bruno.tavares"}
+    assert service.client_options() == {51: "fabio.andrade"}
     for candidate in (1, 51, 53, 54, 999, True, "42", None):
         with pytest.raises(InvalidCharacter):
             service.start(staff_user_id=candidate)
@@ -65,6 +66,16 @@ def test_selection_requires_live_eligible_character_and_projects_minimal_fields(
     outputs = json.dumps([service.staff_options(), view, model])
     for private in (key, "SENTINELA", "Super-Admin", "glpi", "access_token", "password"):
         assert private not in outputs
+
+
+def test_client_demo_session_keeps_client_role_and_character_bound(service):
+    key, view = service.start(staff_user_id=51, role="client")
+    assert view["role"] == "client" and view["staff_user_id"] == 51
+    assert service.model_context(key, view["thread_id"]) == {
+        "role": "client", "staff_user_id": 51, "messages": [],
+    }
+    with pytest.raises(InvalidCharacter):
+        service.start(staff_user_id=42, role="client")
 
 
 def test_integration_login_excluded_even_when_it_is_a_seed_technician():
@@ -111,7 +122,7 @@ def test_chat_and_external_fields_do_not_change_role_or_actor(service):
     for supplied in ({"role": "admin"}, {"staff_user_id": 87}, {"permissions": ["write"]}):
         with pytest.raises(TypeError):
             service.add_user_message(key, thread, text="oi", **supplied)
-    with pytest.raises(TypeError):
+    with pytest.raises(InvalidCharacter):
         service.start(staff_user_id=42, role="admin")
     ctx = service.model_context(key, thread)
     assert ctx == {"role": "staff", "staff_user_id": 42,

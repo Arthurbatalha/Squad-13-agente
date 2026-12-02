@@ -51,6 +51,7 @@ MACOS_ARTICLE = {
 TECHNICIANS = [
     {"id": 42, "username": "ana.ribeiro"},
     {"id": 87, "username": "bruno.tavares"},
+    {"id": 12, "username": "fabio.andrade"},
 ]
 
 
@@ -131,8 +132,8 @@ class Harness:
     def close(self) -> None:
         self.conn.close()
 
-    def start(self, character_id: int = 42):
-        return self.backend.create_session_credential(character_id)
+    def start(self, character_id: int = 42, *, role: str = "staff"):
+        return self.backend.create_session_credential(character_id, role=role)
 
 
 def build_encoder() -> EmbeddingService:

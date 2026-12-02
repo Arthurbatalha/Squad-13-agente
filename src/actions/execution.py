@@ -30,7 +30,8 @@ def recorded(record):
 def execute_once(record, thread, principal, token_hash, glpi, path):
     aid = record["action_id"]
     won, current = claim_action_execution(aid, record["version"], path, thread_id=thread,
-                                          staff_user_id=principal.user_id, token_hash=token_hash)
+                                          staff_user_id=principal.user_id, token_hash=token_hash,
+                                          role=principal.role)
     if not won:
         return recorded(current)
     p = current["payload"]

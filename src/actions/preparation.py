@@ -62,6 +62,12 @@ def _require_staff(principal):
         raise AccessDenied()
 
 
+def _require_followup_access(principal):
+    if (not isinstance(principal, Principal)
+            or not policies.tool_allowed(principal, "add_public_followup")):
+        raise AccessDenied()
+
+
 def _check_draft(draft, allowed):
     if not isinstance(draft, Mapping) or set(draft) - allowed:
         raise ValueError("Rascunho com campos não permitidos.")
@@ -221,7 +227,7 @@ def prepare_open_ticket(glpi, principal, draft) -> Result:
 
 def prepare_followup(glpi, principal, draft) -> Result:
     """Rascunho: ticket_id e text. O acompanhamento é sempre público."""
-    _require_staff(principal)
+    _require_followup_access(principal)
     _check_draft(draft, {"ticket_id", "text"})
 
     ticket_id = draft.get("ticket_id")

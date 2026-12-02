@@ -15,8 +15,11 @@ from src.api.mock_backend import MockChatBackend
 
 
 @pytest.fixture()
-def client():
-    return TestClient(create_app(MockChatBackend(), cors_origins=["http://localhost:5173"]))
+def client(tmp_path):
+    return TestClient(create_app(
+        MockChatBackend(), cors_origins=["http://localhost:5173"],
+        state_file=tmp_path / "api.sqlite3",
+    ))
 
 
 def new_session(client, character_id=101):
@@ -49,7 +52,7 @@ def test_health_identifies_the_adapter(client):
     assert client.get("/api/health").json() == {"status": "ok", "adapter": "mock"}
 
 
-def test_session_is_always_staff_and_has_own_thread(client):
+def test_session_role_and_character_are_scoped_to_demo_mode(client):
     a, b = new_session(client, 101), new_session(client, 102)
     assert a["role"] == b["role"] == "staff"
     assert a["thread_id"] != b["thread_id"]
@@ -57,9 +60,16 @@ def test_session_is_always_staff_and_has_own_thread(client):
     assert a["adapter"] == "mock"
     assert a["pending_action"] is None
 
+    assert [c["id"] for c in client.get("/api/characters?role=client").json()["characters"]] == [103]
+    customer = client.post("/api/sessions", json={"character_id": 103, "role": "client"})
+    assert customer.status_code == 201
+    assert customer.json()["role"] == "client"
+    assert customer.json()["character"]["id"] == 103
+    assert client.post("/api/sessions", json={"character_id": 103, "role": "staff"}).status_code == 404
 
-def test_client_cannot_choose_role_or_send_credentials(client):
-    for extra in ({"role": "admin"}, {"role": "staff"}, {"access_token": "x"}):
+
+def test_unknown_demo_role_and_credentials_are_rejected(client):
+    for extra in ({"role": "admin"}, {"access_token": "x"}):
         response = client.post("/api/sessions", json={"character_id": 101, **extra})
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "invalid_request"
@@ -222,12 +232,14 @@ def test_pending_action_is_isolated_between_sessions(client):
 
 
 # --- infraestrutura ---------------------------------------------------------
-def test_backend_errors_use_the_error_format():
+def test_backend_errors_use_the_error_format(tmp_path):
     class Broken(MockChatBackend):
         def handle_message(self, thread_id, text):
             raise ChatBackendError("backend_unavailable", "Fora do ar.", 503, retryable=True)
 
-    client = TestClient(create_app(Broken(), cors_origins=[]))
+    client = TestClient(create_app(
+        Broken(), cors_origins=[], state_file=tmp_path / "api.sqlite3"
+    ))
     thread = new_session(client)["thread_id"]
     response = say(client, thread, "oi")
     assert response.status_code == 503

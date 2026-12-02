@@ -2,9 +2,9 @@
 
 Regras do contrato:
   * Nomes de campos e códigos em inglês; textos exibidos ao usuário em português.
-  * `extra="forbid"` em tudo: um campo desconhecido (ex.: `role`, `token`) é
-    rejeitado com 422 em vez de ignorado. O navegador não escolhe papel nem
-    envia credenciais do GLPI.
+  * `extra="forbid"` em tudo: campos desconhecidos são rejeitados com 422.
+    O modo de demonstração da sessão é explícito; identidade e permissões são
+    validadas e persistidas pelo backend. Credenciais GLPI nunca vêm do navegador.
   * Uma resposta de conversa é sempre `{thread_id, reply}`, onde `reply` é uma
     união discriminada por `type`: text | clarification | preview | write_result.
   * Erros HTTP usam sempre `{"error": {code, message, retryable, details}}`.
@@ -32,8 +32,9 @@ class StaffCharacter(StrictModel):
 
 
 class CreateSessionRequest(StrictModel):
-    # Só o personagem é escolhido pelo cliente. O papel é sempre "staff" e é
-    # definido pelo servidor; enviar `role` aqui resulta em 422.
+    # Papel e personagem são modos de demonstração aprovados. O backend
+    # valida que o personagem pertença ao conjunto permitido para esse papel.
+    role: Literal["client", "staff"] = "staff"
     character_id: int
 
 
@@ -106,7 +107,7 @@ class WriteResultReply(StrictModel):
 
 class SessionInfo(StrictModel):
     thread_id: str
-    role: Literal["staff"] = "staff"
+    role: Literal["client", "staff"] = "staff"
     character: StaffCharacter
     adapter: Literal["mock", "real"]
     response_mode: Optional[Literal["excerpts", "gemini"]] = None

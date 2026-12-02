@@ -39,7 +39,7 @@ O resultado terminal e `ui_sessions.last_write_result` são gravados na mesma tr
 
 ## Catálogo
 
-As duas operações permitidas a staff são `open_ticket` e `add_public_followup`. Conforme o plano da Alternativa C, as quatro extensões permanecem bloqueadas no catálogo: EXT-01 editar campos do chamado, EXT-02 atribuir técnico, EXT-03 registrar solução e EXT-04 criar acompanhamento privado. Editar uma prévia altera apenas o rascunho local.
+Na entrega da ACO-04, `open_ticket` e `add_public_followup` estavam liberadas a staff. A ACO-02 amplia `add_public_followup` para sessões cliente somente quando o personagem da sessão é solicitante do chamado; `open_ticket` segue staff-only nesta base. As quatro extensões permanecem bloqueadas no catálogo: EXT-01 editar campos do chamado, EXT-02 atribuir técnico, EXT-03 registrar solução e EXT-04 criar acompanhamento privado. Editar uma prévia altera apenas o rascunho local.
 
 ## Evidências
 

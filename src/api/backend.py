@@ -41,16 +41,17 @@ class ChatBackendError(Exception):
 class ChatBackend(Protocol):
     adapter: Literal["mock", "real"]
 
-    def list_characters(self) -> list[StaffCharacter]: ...
+    def list_characters(self, role: str = "staff") -> list[StaffCharacter]: ...
 
-    def create_session(self, character_id: int) -> SessionInfo: ...
+    def create_session(self, character_id: int, role: str = "staff") -> SessionInfo: ...
 
     def get_session(
         self, thread_id: str, *, session_token: str | None = None
     ) -> SessionInfo: ...
 
     def switch_session(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> SessionInfo: ...
 
     def handle_message(
