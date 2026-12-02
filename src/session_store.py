@@ -156,15 +156,18 @@ def create_ui_session(
         character_name: str,
         session_token_hash: str,
         db_path: Optional[Path] = None,
+        role: str = "staff",
 ):
     """Cria o vínculo durável entre thread, personagem e credencial opaca."""
+    if role not in {"client", "staff"}:
+        raise ValueError("Papel de sessão inválido.")
     with _connect(db_path) as conn:
         conn.execute(f"""
             INSERT INTO ui_sessions
             (thread_id, character_id, character_name, role, session_token_hash,
              created_at, updated_at)
-            VALUES (?, ?, ?, 'staff', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        """, (thread_id, character_id, character_name, session_token_hash))
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """, (thread_id, character_id, character_name, role, session_token_hash))
 
 
 def get_ui_session(thread_id: str, db_path: Optional[Path] = None) -> Optional[dict]:
@@ -200,8 +203,11 @@ def switch_ui_session(
         character_name: str,
         session_token_hash: str,
         db_path: Optional[Path] = None,
+        role: str = "staff",
 ):
     """Invalida o contexto anterior e grava o novo em uma única transação."""
+    if role not in {"client", "staff"}:
+        raise ValueError("Papel de sessão inválido.")
     with _connect(db_path) as conn:
         conn.execute("""UPDATE action_executions SET status='cancelled' WHERE thread_id=?
                         AND status IN ('confirmed','pending')""", (old_thread_id,))
@@ -210,8 +216,8 @@ def switch_ui_session(
             INSERT INTO ui_sessions
             (thread_id, character_id, character_name, role, session_token_hash,
              created_at, updated_at)
-            VALUES (?, ?, ?, 'staff', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        """, (new_thread_id, character_id, character_name, session_token_hash))
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """, (new_thread_id, character_id, character_name, role, session_token_hash))
 
 
 def create_action_record(
@@ -332,7 +338,8 @@ def latest_execution(thread_id, db_path):
 def claim_action_execution(
         action_id: str,
         expected_version: int,
-        db_path: Optional[Path]=None, *, thread_id=None, staff_user_id=None, token_hash=None
+        db_path: Optional[Path]=None, *, thread_id=None, staff_user_id=None,
+        token_hash=None, role="staff"
 ):
 
     with _connect(db_path) as conn:
@@ -344,8 +351,8 @@ def claim_action_execution(
             WHERE action_id = ? AND version = ? AND status = 'confirmed'
               AND (? IS NULL OR (thread_id=? AND staff_user_id=? AND EXISTS (
                   SELECT 1 FROM ui_sessions u WHERE u.thread_id=action_executions.thread_id
-                  AND u.character_id=action_executions.staff_user_id AND u.role='staff' AND u.session_token_hash=?)))
-    """, (action_id, expected_version, thread_id, thread_id, staff_user_id, token_hash))
+                  AND u.character_id=action_executions.staff_user_id AND u.role=? AND u.session_token_hash=?)))
+    """, (action_id, expected_version, thread_id, thread_id, staff_user_id, role, token_hash))
 
         claimed = cursor.rowcount == 1
         if claimed:

@@ -13,7 +13,7 @@ import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -305,15 +305,15 @@ def create_app(
         )
 
     @app.get("/api/characters", response_model=CharactersResponse)
-    def characters():
-        return CharactersResponse(characters=backend.list_characters())
+    def characters(role: Literal["client", "staff"] = "staff"):
+        return CharactersResponse(characters=backend.list_characters(role=role))
 
     @app.post("/api/sessions", response_model=SessionInfo, status_code=201, responses=_ERRORS)
     def create_session(body: CreateSessionRequest, response: Response = None):
         credential = getattr(backend, "create_session_credential", None)
         if credential is None:
-            return backend.create_session(body.character_id)
-        info, token = credential(body.character_id)
+            return backend.create_session(body.character_id, role=body.role)
+        info, token = credential(body.character_id, role=body.role)
         if response is not None:
             _set_session_cookie(response, token)
         return info
@@ -336,16 +336,16 @@ def create_app(
         credential = getattr(backend, "switch_session_credential", None)
         if credential is not None:
             info, new_token = credential(
-                thread_id, body.character_id, session_token=token
+                thread_id, body.character_id, role=body.role, session_token=token
             )
             if response is not None:
                 _set_session_cookie(response, new_token)
             return info
         if token:
             return backend.switch_session(
-                thread_id, body.character_id, session_token=token
+                thread_id, body.character_id, role=body.role, session_token=token
             )
-        return backend.switch_session(thread_id, body.character_id)
+        return backend.switch_session(thread_id, body.character_id, role=body.role)
 
     @app.post(
         "/api/sessions/{thread_id}/messages",

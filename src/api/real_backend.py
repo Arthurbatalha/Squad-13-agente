@@ -282,9 +282,9 @@ class RealChatBackend:
             self._locks.pop(thread_id, None)
 
     # ----- personagens e sessão -----------------------------------------
-    def _characters(self) -> dict[int, StaffCharacter]:
+    def _characters(self, role: str = "staff") -> dict[int, StaffCharacter]:
         try:
-            options = self.session_service.staff_options()
+            options = self.session_service.character_options(role)
         except DirectoryUnavailable:
             raise ChatBackendError(
                 "directory_unavailable",
@@ -297,12 +297,12 @@ class RealChatBackend:
             for user_id, login in options.items()
         }
 
-    def list_characters(self) -> list[StaffCharacter]:
+    def list_characters(self, role: str = "staff") -> list[StaffCharacter]:
         self._require_ready()
-        return sorted(self._characters().values(), key=lambda item: item.id)
+        return sorted(self._characters(role).values(), key=lambda item: item.id)
 
-    def _character(self, character_id: int) -> StaffCharacter:
-        character = self._characters().get(character_id)
+    def _character(self, character_id: int, role: str = "staff") -> StaffCharacter:
+        character = self._characters(role).get(character_id)
         if character is None:
             raise ChatBackendError(
                 "character_not_found",
@@ -315,7 +315,7 @@ class RealChatBackend:
         executing = latest_execution(record["thread_id"], self.state_file)
         return SessionInfo(
             thread_id=record["thread_id"],
-            role="staff",
+            role=record.get("role", "staff"),
             character=StaffCharacter(
                 id=record["character_id"],
                 name=record["character_name"] or f"Técnico {record['character_id']}",
@@ -338,7 +338,7 @@ class RealChatBackend:
         if (
             record is None
             or not hmac.compare_digest(str(record["thread_id"]), str(thread_id))
-            or record.get("role") != "staff"
+            or record.get("role") not in {"client", "staff"}
         ):
             raise ChatBackendError(
                 "session_not_found", "Sessão não encontrada.", status_code=404
@@ -348,6 +348,7 @@ class RealChatBackend:
                 session_token,
                 record["thread_id"],
                 staff_user_id=record["character_id"],
+                role=record.get("role", "staff"),
             )
         except (SessionUnavailable, InvalidCharacter):
             raise ChatBackendError(
@@ -356,12 +357,12 @@ class RealChatBackend:
         return record
 
     def create_session_credential(
-        self, character_id: int
+        self, character_id: int, role: str = "staff"
     ) -> tuple[SessionInfo, str]:
         self._require_ready()
-        character = self._character(character_id)
+        character = self._character(character_id, role)
         try:
-            token, view = self.session_service.start(staff_user_id=character.id)
+            token, view = self.session_service.start(staff_user_id=character.id, role=role)
         except InvalidCharacter:
             raise ChatBackendError(
                 "character_not_found", "Personagem desconhecido.", status_code=404
@@ -379,18 +380,19 @@ class RealChatBackend:
             character.name,
             _token_hash(token),
             db_path=self.state_file,
+            role=role,
         )
         info = SessionInfo(
             thread_id=view["thread_id"],
-            role="staff",
+            role=role,
             character=character,
             adapter=self.adapter,
             response_mode=self.response_mode,
         )
         return info, token
 
-    def create_session(self, character_id: int) -> SessionInfo:
-        return self.create_session_credential(character_id)[0]
+    def create_session(self, character_id: int, role: str = "staff") -> SessionInfo:
+        return self.create_session_credential(character_id, role)[0]
 
     def get_session(
         self, thread_id: str, *, session_token: str | None = None
@@ -399,16 +401,18 @@ class RealChatBackend:
             return self._info(self._authorized(thread_id, session_token))
 
     def switch_session_credential(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> tuple[SessionInfo, str]:
         with self._lock_for(thread_id):
             self._authorized(thread_id, session_token)
-            character = self._character(character_id)
+            character = self._character(character_id, role)
             try:
                 new_token, view = self.session_service.switch(
                     session_token,
                     thread_id,
                     staff_user_id=character.id,
+                    role=role,
                 )
             except InvalidCharacter:
                 raise ChatBackendError(
@@ -432,6 +436,7 @@ class RealChatBackend:
                 character.name,
                 _token_hash(new_token),
                 db_path=self.state_file,
+                role=role,
             )
             # A conversa anterior deixa de existir também no checkpoint. A
             # troca espera qualquer resposta em andamento desta thread.
@@ -439,7 +444,7 @@ class RealChatBackend:
             self._forget_lock(thread_id)
             info = SessionInfo(
                 thread_id=view["thread_id"],
-                role="staff",
+                role=role,
                 character=character,
                 adapter=self.adapter,
                 response_mode=self.response_mode,
@@ -447,10 +452,11 @@ class RealChatBackend:
             return info, new_token
 
     def switch_session(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> SessionInfo:
         return self.switch_session_credential(
-            thread_id, character_id, session_token=session_token
+            thread_id, character_id, role=role, session_token=session_token
         )[0]
 
     # ----- consultas estruturadas CON-01/02 ------------------------------
@@ -955,7 +961,7 @@ class RealChatBackend:
                 return ClarificationReply(question=prepared.question, options=list(prepared.options))
             if request.decision == "edit" or prepared.payload.model_dump() != payload:
                 return PreviewReply(action=store.revise(*args, prepared))
-            self._character(principal.user_id)
+            self._character(principal.user_id, principal.role)
             record = store.confirm(*args, keep_preview=True)
             return execute_once(record, thread, principal, _token_hash(token),
                                 self.authorization._glpi, self.state_file)
