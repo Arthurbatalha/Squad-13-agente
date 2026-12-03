@@ -50,8 +50,11 @@ from src.api.schemas import (
 # Usuários FICTÍCIOS de desenvolvimento; não foram lidos do laboratório.
 # SES-01 resolve os personagens reais a partir de /Administration/User.
 _CHARACTERS = [
-    StaffCharacter(id=101, name="Técnico Demo A"),
-    StaffCharacter(id=102, name="Técnico Demo B"),
+    StaffCharacter(id=101, name="Ana Ribeiro"),
+    StaffCharacter(id=102, name="Bruno Tavares"),
+    StaffCharacter(id=103, name="Carla Menezes"),
+    StaffCharacter(id=104, name="Diego Fontes"),
+    StaffCharacter(id=105, name="Elisa Moraes"),
 ]
 _DEMO_REQUESTER_ID = 201
 
