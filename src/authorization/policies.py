@@ -14,6 +14,8 @@ ROLES = frozenset({"client", "staff"})
 
 # Ferramenta -> papéis que podem usá-la. O que não está aqui é negado.
 TOOL_ROLES = {
+    "open_ticket": {"staff"},
+    "add_public_followup": ROLES,
     "get_ticket": ROLES,
     "list_tickets": ROLES,
     "ticket_statistics": ROLES,
@@ -24,7 +26,8 @@ TOOL_ROLES = {
     "search_articles": ROLES,
 }
 # Nunca liberada, nem por configuração: ranking e estatística entre usuários.
-BLOCKED_TOOLS = frozenset({"ranking_global"})
+BLOCKED_TOOLS = frozenset({"ranking_global", "update_ticket", "assign_technician",
+                           "add_solution", "add_private_followup"})
 
 
 class AccessDenied(PermissionError):
@@ -65,11 +68,13 @@ class Principal:
 
     @classmethod
     def from_session(cls, sessions, session_id: str, thread_id: str) -> "Principal":
-        """Confere o vínculo sessão/conversa (SES-01) e devolve o técnico."""
+        """Confere o vínculo sessão/conversa e projeta o personagem da sessão."""
         context = sessions.model_context(session_id, thread_id)
-        if context.get("role") != "staff":
+        role = context.get("role")
+        if role not in ROLES:
             raise AccessDenied()
-        return cls.staff(context.get("staff_user_id"))
+        user_id = context.get("user_id", context.get("staff_user_id"))
+        return cls(role, user_id)
 
 
 def tool_allowed(principal, tool, disabled=frozenset()) -> bool:

@@ -156,15 +156,18 @@ def create_ui_session(
         character_name: str,
         session_token_hash: str,
         db_path: Optional[Path] = None,
+        role: str = "staff",
 ):
     """Cria o vínculo durável entre thread, personagem e credencial opaca."""
+    if role not in {"client", "staff"}:
+        raise ValueError("Papel de sessão inválido.")
     with _connect(db_path) as conn:
         conn.execute(f"""
             INSERT INTO ui_sessions
             (thread_id, character_id, character_name, role, session_token_hash,
              created_at, updated_at)
-            VALUES (?, ?, ?, 'staff', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        """, (thread_id, character_id, character_name, session_token_hash))
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """, (thread_id, character_id, character_name, role, session_token_hash))
 
 
 def get_ui_session(thread_id: str, db_path: Optional[Path] = None) -> Optional[dict]:
@@ -188,6 +191,8 @@ def get_ui_session_by_token_hash(
 
 def delete_ui_session(thread_id: str, db_path: Optional[Path] = None) -> None:
     with _connect(db_path) as conn:
+        conn.execute("""UPDATE action_executions SET status='cancelled'
+                        WHERE thread_id=? AND status IN ('confirmed','pending')""", (thread_id,))
         conn.execute("DELETE FROM ui_sessions WHERE thread_id = ?", (thread_id,))
 
 
@@ -198,16 +203,21 @@ def switch_ui_session(
         character_name: str,
         session_token_hash: str,
         db_path: Optional[Path] = None,
+        role: str = "staff",
 ):
     """Invalida o contexto anterior e grava o novo em uma única transação."""
+    if role not in {"client", "staff"}:
+        raise ValueError("Papel de sessão inválido.")
     with _connect(db_path) as conn:
+        conn.execute("""UPDATE action_executions SET status='cancelled' WHERE thread_id=?
+                        AND status IN ('confirmed','pending')""", (old_thread_id,))
         conn.execute("DELETE FROM ui_sessions WHERE thread_id = ?", (old_thread_id,))
         conn.execute("""
             INSERT INTO ui_sessions
             (thread_id, character_id, character_name, role, session_token_hash,
              created_at, updated_at)
-            VALUES (?, ?, ?, 'staff', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        """, (new_thread_id, character_id, character_name, session_token_hash))
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """, (new_thread_id, character_id, character_name, role, session_token_hash))
 
 
 def create_action_record(
@@ -302,16 +312,34 @@ def finish_action_execution(
         cursor.execute("""
             UPDATE action_executions
             SET status = ?, result_json = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE action_id = ?
+            WHERE action_id = ? AND status = 'executing'
         """, (status, result_json, action_id))
 
         if cursor.rowcount == 0:
             raise ValueError(f"Registro da ação não encontrado: {action_id}")
 
+        cursor.execute("""UPDATE ui_sessions SET last_write_result=? WHERE thread_id=(
+            SELECT thread_id FROM action_executions WHERE action_id=?)""", (result_json, action_id))
+
+
+def save_ticket_receipt(action_id, ticket_id, db_path):
+    with _connect(db_path) as conn:
+        conn.execute("""UPDATE action_executions SET result_json=? WHERE action_id=? AND status='executing'""",
+                     (json.dumps({"ticket_id": ticket_id}), action_id))
+
+
+def latest_execution(thread_id, db_path):
+    with _connect(db_path) as conn:
+        row = conn.execute("""SELECT action_id FROM action_executions WHERE thread_id=?
+                              AND status='executing' LIMIT 1""", (thread_id,)).fetchone()
+    return get_action_record(row[0], db_path) if row else None
+
+
 def claim_action_execution(
         action_id: str,
         expected_version: int,
-        db_path: Optional[Path]=None
+        db_path: Optional[Path]=None, *, thread_id=None, staff_user_id=None,
+        token_hash=None, role="staff"
 ):
 
     with _connect(db_path) as conn:
@@ -320,10 +348,17 @@ def claim_action_execution(
         cursor.execute("""
             UPDATE action_executions
             SET status = 'executing', updated_at = CURRENT_TIMESTAMP
-            WHERE action_id = ? AND version = ? AND status IN ('pending', 'confirmed')
-    """, (action_id, expected_version))
+            WHERE action_id = ? AND version = ? AND status = 'confirmed'
+              AND (? IS NULL OR (thread_id=? AND staff_user_id=? AND EXISTS (
+                  SELECT 1 FROM ui_sessions u WHERE u.thread_id=action_executions.thread_id
+                  AND u.character_id=action_executions.staff_user_id AND u.role=? AND u.session_token_hash=?)))
+    """, (action_id, expected_version, thread_id, thread_id, staff_user_id, role, token_hash))
 
         claimed = cursor.rowcount == 1
+        if claimed:
+            cursor.execute("""UPDATE ui_sessions SET pending_action=NULL
+                              WHERE thread_id=(SELECT thread_id FROM action_executions WHERE action_id=?)""",
+                           (action_id,))
 
     record = get_action_record(action_id, db_path)
     return claimed, record

@@ -32,7 +32,7 @@ Ordem em toda operação: ferramenta permitida → recurso autorizado → proje�
 
 1. "Escopo previsto" do staff não está definido nos documentos; adotei o descrito acima.
 2. Casos preparados para cliente só vêm dos próprios chamados; o histórico de outras pessoas é do staff.
-3. SES-01 só cria sessões `staff`. `Principal.client(id)` existe, mas falta o fluxo de sessão de cliente.
+3. As sessões de demonstração distinguem `client` e `staff` no backend. O modo `client` usa o personagem fictício autorizado para essa demonstração; não representa autenticação individual da pessoa real.
 4. `similar_cases` só lê a timeline de chamados com `date_solve`/`date_close`.
 
 ## Validação

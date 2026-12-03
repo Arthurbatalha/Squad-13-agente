@@ -14,6 +14,7 @@ from src.glpi_integration.GLPI_Client import GLPICollection
 DEMO_TECHNICIANS = frozenset({
     "ana.ribeiro", "bruno.tavares", "carla.menezes", "diego.fontes", "elisa.moraes",
 })
+DEMO_CLIENTS = frozenset({"fabio.andrade"})
 
 
 class DirectoryUnavailable(RuntimeError):
@@ -35,6 +36,7 @@ class PendingConflict(ValueError):
 @dataclass
 class _Conversation:
     staff_user_id: int
+    role: str = "staff"
     thread_id: str = field(default_factory=lambda: str(uuid4()))
     history: list[tuple[str, str]] = field(default_factory=list)
     pending_action_id: str | None = None
@@ -42,7 +44,7 @@ class _Conversation:
     def public(self) -> dict:
         return {
             "thread_id": self.thread_id,
-            "role": "staff",
+            "role": self.role,
             "staff_user_id": self.staff_user_id,
             "has_pending_action": self.pending_action_id is not None,
         }
@@ -86,24 +88,57 @@ class SessionService:
             options[user_id] = login
         return options
 
-    def _validate_character(self, staff_user_id: int) -> None:
-        if type(staff_user_id) is not int or staff_user_id <= 0:
-            raise InvalidCharacter("Selecione um técnico disponível.")
-        if staff_user_id not in self.staff_options():
-            raise InvalidCharacter("Selecione um técnico disponível.")
+    def client_options(self) -> dict[int, str]:
+        """Retorna os personagens explicitamente liberados para modo cliente."""
+        try:
+            users = self._read_users()
+        except (OSError, ValueError, RuntimeError):
+            raise DirectoryUnavailable("Falha ao consultar usuários do laboratório.") from None
+        if (not isinstance(users, GLPICollection) or users.complete is not True
+                or users.total != len(users)):
+            raise DirectoryUnavailable("Lista de usuários incompleta.")
+        options = {}
+        for user in users:
+            if not isinstance(user, dict):
+                raise DirectoryUnavailable("Formato de usuário inválido.")
+            login = user.get("username")
+            if login not in DEMO_CLIENTS or login == self._integration_username:
+                continue
+            if user.get("is_deleted", False) not in (False, "0"):
+                continue
+            if user.get("is_active", True) not in (True, "1"):
+                continue
+            user_id = user.get("id")
+            if type(user_id) is not int or user_id <= 0 or user_id in options:
+                raise DirectoryUnavailable("Identificação de cliente inconsistente.")
+            options[user_id] = login
+        return options
 
-    def _open(self, staff_user_id: int) -> tuple[str, dict]:
+    def character_options(self, role: str = "staff") -> dict[int, str]:
+        if role == "staff":
+            return self.staff_options()
+        if role == "client":
+            return self.client_options()
+        raise InvalidCharacter("Selecione um modo de demonstração disponível.")
+
+    def _validate_character(self, user_id: int, role: str = "staff") -> None:
+        if role not in {"client", "staff"}:
+            raise InvalidCharacter("Modo de demonstração inválido.")
+        if type(user_id) is not int or user_id <= 0 or user_id not in self.character_options(role):
+            raise InvalidCharacter("Selecione um personagem disponível para o modo escolhido.")
+
+    def _open(self, staff_user_id: int, role: str = "staff") -> tuple[str, dict]:
         # Métodos que alteram o registro chamam este trecho sob o lock.
         session_id = token_urlsafe(32)
-        conversation = _Conversation(staff_user_id)
+        conversation = _Conversation(staff_user_id, role=role)
         self._sessions[session_id] = conversation
         return session_id, conversation.public()
 
-    def start(self, *, staff_user_id: int) -> tuple[str, dict]:
+    def start(self, *, staff_user_id: int, role: str = "staff") -> tuple[str, dict]:
         """Devolve o identificador privado da sessão e a projeção pública."""
-        self._validate_character(staff_user_id)
+        self._validate_character(staff_user_id, role)
         with self._lock:
-            return self._open(staff_user_id)
+            return self._open(staff_user_id, role)
 
     def _owned(self, session_id: str, thread_id: str) -> _Conversation:
         conversation = self._sessions.get(session_id) if isinstance(session_id, str) else None
@@ -111,7 +146,7 @@ class SessionService:
             raise SessionUnavailable("Conversa indisponível.")
         return conversation
 
-    def restore(self, session_id: str, thread_id: str, *, staff_user_id: int) -> dict:
+    def restore(self, session_id: str, thread_id: str, *, staff_user_id: int, role: str = "staff") -> dict:
         """Reidrata o vínculo já validado pelo backend após reiniciar o processo.
 
         A credencial e o personagem vieram do SQLite da aplicação; não se
@@ -125,11 +160,11 @@ class SessionService:
         with self._lock:
             existing = self._sessions.get(session_id)
             if existing is not None:
-                if (existing.thread_id != thread_id
-                        or existing.staff_user_id != staff_user_id):
+                if (existing.thread_id != thread_id or existing.staff_user_id != staff_user_id
+                        or existing.role != role):
                     raise SessionUnavailable("Conversa indisponível.")
                 return existing.public()
-            conversation = _Conversation(staff_user_id, thread_id=thread_id)
+            conversation = _Conversation(staff_user_id, role=role, thread_id=thread_id)
             self._sessions[session_id] = conversation
             return conversation.public()
 
@@ -142,13 +177,14 @@ class SessionService:
         with self._lock:
             return self._owned(session_id, thread_id).public()
 
-    def switch(self, session_id: str, thread_id: str, *, staff_user_id: int) -> tuple[str, dict]:
+    def switch(self, session_id: str, thread_id: str, *, staff_user_id: int,
+               role: str = "staff") -> tuple[str, dict]:
         self.resume(session_id, thread_id)
-        self._validate_character(staff_user_id)
+        self._validate_character(staff_user_id, role)
         with self._lock:
             # Outra troca pode ter ocorrido durante a consulta ao GLPI.
             self._owned(session_id, thread_id)
-            result = self._open(staff_user_id)
+            result = self._open(staff_user_id, role)
             del self._sessions[session_id]
             return result
 
@@ -169,7 +205,7 @@ class SessionService:
         with self._lock:
             conversation = self._owned(session_id, thread_id)
             return {
-                "role": "staff",
+                "role": conversation.role,
                 "staff_user_id": conversation.staff_user_id,
                 "messages": [
                     {"role": sender, "content": text} for sender, text in conversation.history

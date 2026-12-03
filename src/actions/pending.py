@@ -145,7 +145,7 @@ class PendingActionStore:
                 payload=prepared.payload, preview_text=prepared.preview_text,
             )
             conn.execute(
-                """UPDATE action_executions SET version = ?, payload_json = ?,
+                """UPDATE action_executions SET status = 'pending', version = ?, payload_json = ?,
                    target = ?, updated_at = CURRENT_TIMESTAMP WHERE action_id = ?""",
                 (action.version, action.payload.model_dump_json(),
                  prepared.target, action_id),
@@ -153,7 +153,7 @@ class PendingActionStore:
             self._show(conn, thread_id, action)
             return action
 
-    def confirm(self, thread_id, staff_user_id, action_id, version) -> dict:
+    def confirm(self, thread_id, staff_user_id, action_id, version, *, keep_preview=False) -> dict:
         """Autoriza a versão exibida. Repetir devolve o mesmo registro."""
         with self._transaction() as conn:
             self._session(conn, thread_id, staff_user_id)
@@ -169,7 +169,8 @@ class PendingActionStore:
             ).rowcount
             if changed != 1:
                 raise ActionError("no_pending_action", "A ação não está mais pendente.")
-            self._show(conn, thread_id, None)
+            if not keep_preview:
+                self._show(conn, thread_id, None)
             return self._record(conn, thread_id, staff_user_id, action_id)
 
     @staticmethod

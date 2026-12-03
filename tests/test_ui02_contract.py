@@ -10,9 +10,11 @@ from src.sessions import SessionUnavailable
 
 
 @pytest.fixture
-def api():
+def api(tmp_path):
     backend = MockChatBackend()
-    return TestClient(create_app(backend, frontend_dist=None)), backend
+    return TestClient(create_app(
+        backend, frontend_dist=None, state_file=tmp_path / "api.sqlite3"
+    )), backend
 
 
 def start(client, character=101):

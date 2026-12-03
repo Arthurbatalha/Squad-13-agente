@@ -136,6 +136,9 @@ def test_action_execution_lifecycle_and_atomic_claim(tmp_path: Path) -> None:
     assert rec_stale is not None
     assert rec_stale["status"] == "pending"
 
+    assert not store.claim_action_execution("act-001", 1, db_file)[0]
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("UPDATE action_executions SET status='confirmed' WHERE action_id='act-001'")
     # Primeira reivindicação válida transita atomicamente para 'executing'
     claimed_first, rec_first = store.claim_action_execution(
         "act-001", expected_version=1, db_path=db_file

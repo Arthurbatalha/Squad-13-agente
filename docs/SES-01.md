@@ -1,6 +1,6 @@
-# SES-01 — Sessões dos técnicos fictícios
+# SES-01 — Sessões dos personagens fictícios
 
-A Alternativa C define o papel `staff` no backend. A pessoa escolhe um personagem fictício do laboratório para a demonstração. A autenticação individual de técnicos fica fora desse mecanismo. O usuário de integração e o Bearer são usados pelo servidor para consultar o GLPI.
+A pessoa escolhe um modo (`client` ou `staff`) e um personagem fictício permitido para esse modo. O backend persiste o papel e o ID do personagem na sessão; não aceita que mensagens alterem essa identidade. A autenticação individual dos personagens fica fora da demonstração. O usuário de integração e o Bearer são usados pelo servidor para consultar e gravar no GLPI.
 
 ## Implementação
 
@@ -19,15 +19,15 @@ Crie **uma instância de serviço por aplicação** no startup/lifespan do FastA
 
 | Operação no backend | Dados e resultado |
 | --- | --- |
-| `service.staff_options()` | Mapa de ID GLPI para login de demonstração. Oferecer somente essas opções no React. |
-| `session_id, view = service.start(staff_user_id=id_escolhido)` | A API guarda o identificador opaco em cookie de sessão HttpOnly. O corpo JSON enviado ao React contém apenas `view`. |
+| `service.character_options(role)` | Mapa de IDs GLPI para personagens autorizados no modo solicitado. No modo cliente, a demonstração atual libera Fábio Andrade; no modo staff, libera os técnicos configurados. |
+| `session_id, view = service.start(staff_user_id=id_escolhido, role=role)` | A API valida a associação personagem/papel e guarda o identificador opaco em cookie HttpOnly. O corpo JSON enviado ao React contém apenas `view`. |
 | `service.resume(session_id, thread_id)` | Confere o vínculo e retorna `thread_id`, `role`, `staff_user_id` e `has_pending_action`. |
 | `service.add_user_message(session_id, thread_id, text=texto)` | Recebe texto e atribui a origem `user` no servidor. |
 | `service.add_assistant_message(session_id, thread_id, text=resposta)` | Método interno para registrar uma resposta produzida pelo backend. |
 | `service.model_context(session_id, thread_id)` | Retorna uma cópia de papel, ID do personagem e mensagens daquela conversa. |
-| `service.switch(session_id, thread_id, staff_user_id=novo_id)` | Retorna novo identificador privado e nova visão pública. Substitua o cookie e atualize a conversa no React. |
+| `service.switch(session_id, thread_id, staff_user_id=novo_id, role=novo_papel)` | Retorna novo identificador privado e nova visão pública. Substitua o cookie e atualize a conversa no React. |
 
-A UI-01 define os caminhos HTTP e os modelos públicos. Na criação e troca, o corpo fornece `staff_user_id`. No envio de mensagem, o único conteúdo fornecido é o texto. Obtenha `session_id` do cookie emitido pelo backend e confira seu vínculo com o `thread_id` da requisição. Use modelos de entrada com campos extras proibidos. Atribuir `role`, identidade, permissões ou origem da mensagem a partir do corpo permitiria que o navegador decidisse o estado do servidor.
+A UI-01 define os caminhos HTTP e os modelos públicos. Na criação e troca, o corpo fornece o modo de demonstração e o ID do personagem, que o backend valida contra as opções daquele modo. No envio de mensagem, o único conteúdo fornecido é o texto. Obtenha `session_id` do cookie emitido pelo backend e confira seu vínculo com o `thread_id` da requisição. O modo selecionado é uma identidade simulada para demonstração, não prova a identidade real da pessoa.
 
 O `session_id` funciona como credencial temporária da demonstração. Encaminhe somente `view` no corpo de resposta. Para o agente, use `model_context()`. Monte os modelos públicos explicitamente para que configurações, objetos GLPI e cabeçalhos fiquem restritos ao backend. Para o cookie usado pela UI, adote HttpOnly, política SameSite compatível com a implantação e Secure quando servido via HTTPS.
 

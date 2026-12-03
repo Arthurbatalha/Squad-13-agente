@@ -91,6 +91,7 @@ class _Session:
     thread_id: str
     character: StaffCharacter
     session_id: str  # credencial SES-01 exclusivamente interna ao mock
+    role: str = "staff"
     pending: Optional[PendingAction] = None
     results: dict[str, WriteResultReply] = field(default_factory=dict)
     result_versions: dict[str, int] = field(default_factory=dict)
@@ -109,38 +110,46 @@ class MockChatBackend:
             lambda: GLPICollection("/Administration/User", [
                 {"id": 101, "username": "ana.ribeiro"},
                 {"id": 102, "username": "bruno.tavares"},
-            ], 2, 1),
+                {"id": 103, "username": "fabio.andrade"},
+            ], 3, 1),
             integration_username="glpi",
         )
 
     # ----- sessões -------------------------------------------------------
-    def list_characters(self) -> list[StaffCharacter]:
-        return list(_CHARACTERS)
+    def list_characters(self, role: str = "staff") -> list[StaffCharacter]:
+        if role == "client":
+            return [_CHARACTERS[2]]
+        if role == "staff":
+            return _CHARACTERS[:2]
+        raise ChatBackendError("invalid_request", "Modo de demonstração inválido.", 422)
 
-    def create_session(self, character_id: int) -> SessionInfo:
-        character = next((c for c in _CHARACTERS if c.id == character_id), None)
+    def create_session(self, character_id: int, role: str = "staff") -> SessionInfo:
+        character = next((c for c in self.list_characters(role) if c.id == character_id), None)
         if character is None:
             raise ChatBackendError(
                 "character_not_found", "Personagem desconhecido.", status_code=404
             )
         with self._lock:
-            session_id, view = self._session_service.start(staff_user_id=character_id)
-            session = _Session(thread_id=view["thread_id"], character=character, session_id=session_id)
+            session_id, view = self._session_service.start(staff_user_id=character_id, role=role)
+            session = _Session(thread_id=view["thread_id"], character=character,
+                               session_id=session_id, role=role)
             self._sessions[session.thread_id] = session
             return self._info(session)
 
     def switch_session(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> SessionInfo:
         with self._lock:
             previous = self._get(thread_id)
-            character = next((c for c in _CHARACTERS if c.id == character_id), None)
+            character = next((c for c in self.list_characters(role) if c.id == character_id), None)
             if character is None:
                 raise ChatBackendError("character_not_found", "Personagem desconhecido.", 404)
             session_id, view = self._session_service.switch(
                 previous.session_id, thread_id, staff_user_id=character_id,
+                role=role,
             )
-            session = _Session(view["thread_id"], character, session_id)
+            session = _Session(view["thread_id"], character, session_id, role=role)
             del self._sessions[thread_id]  # descarta pendência e resultados do contexto anterior
             self._sessions[session.thread_id] = session
             return self._info(session)
@@ -197,6 +206,7 @@ class MockChatBackend:
     def _info(self, session: _Session) -> SessionInfo:
         return SessionInfo(
             thread_id=session.thread_id,
+            role=session.role,
             character=session.character,
             adapter=self.adapter,
             pending_action=session.pending,

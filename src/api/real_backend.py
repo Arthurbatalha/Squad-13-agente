@@ -6,13 +6,14 @@ sozinho não autoriza leitura, mensagem ou troca. O histórico canônico fica no
 checkpoint do agente; a recuperação usa a geração publicada da RAG-03 e a
 política/validação da RAG-05.
 
-Operações de escrita do GLPI permanecem desabilitadas nesta etapa.
+Abertura e acompanhamento público exigem prévia e decisão explícita.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
+import json
 import hmac
 import logging
 import os
@@ -26,12 +27,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.actions.pending import PendingActionStore, ActionError
-from src.actions.decision_text import parse_decision
+from src.actions.confirmation import Confirmation, checkpoint_lock
+from src.actions.execution import PREPARERS, draft_from_payload, execute_once, recorded
+from src.actions.preparation import NeedsClarification, PreparationUnavailable
+from src.session_store import get_action_record, latest_execution
 from src.api.backend import ChatBackendError
 from src.api.schemas import (
     ChatReply,
     ClarificationReply,
     DecisionRequest,
+    PreviewReply,
+    WriteResultReply,
     SessionInfo,
     Source,
     StaffCharacter,
@@ -276,9 +282,9 @@ class RealChatBackend:
             self._locks.pop(thread_id, None)
 
     # ----- personagens e sessão -----------------------------------------
-    def _characters(self) -> dict[int, StaffCharacter]:
+    def _characters(self, role: str = "staff") -> dict[int, StaffCharacter]:
         try:
-            options = self.session_service.staff_options()
+            options = self.session_service.character_options(role)
         except DirectoryUnavailable:
             raise ChatBackendError(
                 "directory_unavailable",
@@ -291,12 +297,12 @@ class RealChatBackend:
             for user_id, login in options.items()
         }
 
-    def list_characters(self) -> list[StaffCharacter]:
+    def list_characters(self, role: str = "staff") -> list[StaffCharacter]:
         self._require_ready()
-        return sorted(self._characters().values(), key=lambda item: item.id)
+        return sorted(self._characters(role).values(), key=lambda item: item.id)
 
-    def _character(self, character_id: int) -> StaffCharacter:
-        character = self._characters().get(character_id)
+    def _character(self, character_id: int, role: str = "staff") -> StaffCharacter:
+        character = self._characters(role).get(character_id)
         if character is None:
             raise ChatBackendError(
                 "character_not_found",
@@ -306,17 +312,18 @@ class RealChatBackend:
         return character
 
     def _info(self, record: dict) -> SessionInfo:
+        executing = latest_execution(record["thread_id"], self.state_file)
         return SessionInfo(
             thread_id=record["thread_id"],
-            role="staff",
+            role=record.get("role", "staff"),
             character=StaffCharacter(
                 id=record["character_id"],
                 name=record["character_name"] or f"Técnico {record['character_id']}",
             ),
             adapter=self.adapter,
             response_mode=self.response_mode,
-            pending_action=None,
-            last_write_result=None,
+            pending_action=record.get("pending_action"),
+            last_write_result=recorded(executing) if executing else record.get("last_write_result"),
         )
 
     def _authorized(self, thread_id: str, session_token: str | None) -> dict:
@@ -331,7 +338,7 @@ class RealChatBackend:
         if (
             record is None
             or not hmac.compare_digest(str(record["thread_id"]), str(thread_id))
-            or record.get("role") != "staff"
+            or record.get("role") not in {"client", "staff"}
         ):
             raise ChatBackendError(
                 "session_not_found", "Sessão não encontrada.", status_code=404
@@ -341,6 +348,7 @@ class RealChatBackend:
                 session_token,
                 record["thread_id"],
                 staff_user_id=record["character_id"],
+                role=record.get("role", "staff"),
             )
         except (SessionUnavailable, InvalidCharacter):
             raise ChatBackendError(
@@ -349,12 +357,12 @@ class RealChatBackend:
         return record
 
     def create_session_credential(
-        self, character_id: int
+        self, character_id: int, role: str = "staff"
     ) -> tuple[SessionInfo, str]:
         self._require_ready()
-        character = self._character(character_id)
+        character = self._character(character_id, role)
         try:
-            token, view = self.session_service.start(staff_user_id=character.id)
+            token, view = self.session_service.start(staff_user_id=character.id, role=role)
         except InvalidCharacter:
             raise ChatBackendError(
                 "character_not_found", "Personagem desconhecido.", status_code=404
@@ -372,18 +380,19 @@ class RealChatBackend:
             character.name,
             _token_hash(token),
             db_path=self.state_file,
+            role=role,
         )
         info = SessionInfo(
             thread_id=view["thread_id"],
-            role="staff",
+            role=role,
             character=character,
             adapter=self.adapter,
             response_mode=self.response_mode,
         )
         return info, token
 
-    def create_session(self, character_id: int) -> SessionInfo:
-        return self.create_session_credential(character_id)[0]
+    def create_session(self, character_id: int, role: str = "staff") -> SessionInfo:
+        return self.create_session_credential(character_id, role)[0]
 
     def get_session(
         self, thread_id: str, *, session_token: str | None = None
@@ -392,16 +401,18 @@ class RealChatBackend:
             return self._info(self._authorized(thread_id, session_token))
 
     def switch_session_credential(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> tuple[SessionInfo, str]:
         with self._lock_for(thread_id):
             self._authorized(thread_id, session_token)
-            character = self._character(character_id)
+            character = self._character(character_id, role)
             try:
                 new_token, view = self.session_service.switch(
                     session_token,
                     thread_id,
                     staff_user_id=character.id,
+                    role=role,
                 )
             except InvalidCharacter:
                 raise ChatBackendError(
@@ -425,6 +436,7 @@ class RealChatBackend:
                 character.name,
                 _token_hash(new_token),
                 db_path=self.state_file,
+                role=role,
             )
             # A conversa anterior deixa de existir também no checkpoint. A
             # troca espera qualquer resposta em andamento desta thread.
@@ -432,7 +444,7 @@ class RealChatBackend:
             self._forget_lock(thread_id)
             info = SessionInfo(
                 thread_id=view["thread_id"],
-                role="staff",
+                role=role,
                 character=character,
                 adapter=self.adapter,
                 response_mode=self.response_mode,
@@ -440,10 +452,11 @@ class RealChatBackend:
             return info, new_token
 
     def switch_session(
-        self, thread_id: str, character_id: int, *, session_token: str | None = None
+        self, thread_id: str, character_id: int, *, role: str = "staff",
+        session_token: str | None = None
     ) -> SessionInfo:
         return self.switch_session_credential(
-            thread_id, character_id, session_token=session_token
+            thread_id, character_id, role=role, session_token=session_token
         )[0]
 
     # ----- consultas estruturadas CON-01/02 ------------------------------
@@ -520,6 +533,33 @@ class RealChatBackend:
                 raise ChatBackendError(
                     "session_not_found", "Sessão não encontrada.", status_code=404
                 ) from None
+
+            # Entrada explícita de preparação. Uma mensagem nunca confirma a versão.
+            prefix, _, body = text.partition(":")
+            operations = {"abrir chamado": "open_ticket", "adicionar acompanhamento": "add_public_followup"}
+            operation = operations.get(prefix.strip().casefold())
+            store = PendingActionStore(self.state_file)
+            try:
+                if operation:
+                    self.authorization.authorize_tool(principal, operation)
+                    try:
+                        draft = json.loads(body)
+                    except ValueError:
+                        return ClarificationReply(question="Informe os campos do rascunho em JSON após os dois-pontos.")
+                    prepared = PREPARERS[operation](self.authorization._glpi, principal, draft)
+                    if isinstance(prepared, NeedsClarification):
+                        return ClarificationReply(question=prepared.question, options=list(prepared.options))
+                    pending = store.create(thread_id, principal.user_id, prepared)
+                else:
+                    pending = store.current(thread_id, principal.user_id)
+                if pending:
+                    flow = self._confirmation(thread_id, pending.action_id, pending.version, session_token)
+                    with checkpoint_lock(self.state_file, thread_id):
+                        if store.current(thread_id, principal.user_id) != pending:
+                            raise ActionError("stale_action_version", "A prévia mudou.")
+                        return PreviewReply(action=flow.show(pending))
+            except (ActionError, PreparationUnavailable, AccessDenied, ValueError) as exc:
+                raise self._decision_error(exc) from None
 
             history = self.graph.history(thread_id)
             generation: dict[str, Any] = {}
@@ -869,81 +909,92 @@ class RealChatBackend:
                 )
             return reply
 
-    def handle_decision(
-        self,
-        thread_id: str,
-        request: DecisionRequest,
-        *,
-        session_token: str | None = None,
-    ) -> ChatReply:
+    @staticmethod
+    def _decision_error(exc):
+        if isinstance(exc, ActionError):
+            return ChatBackendError(exc.code, exc.message, status_code=409)
+        if isinstance(exc, PreparationUnavailable):
+            return ChatBackendError("upstream_unavailable", "Não foi possível revalidar no GLPI.", status_code=503)
+        if isinstance(exc, AccessDenied):
+            return ChatBackendError("write_disabled", "Escrita não autorizada.", status_code=403)
+        return ChatBackendError("invalid_request", "Rascunho inválido.", status_code=422)
 
+    def _owned_record(self, thread, principal, aid, version):
+        record = get_action_record(aid, self.state_file)
+        if not record or (record["thread_id"], record["staff_user_id"]) != (thread, principal.user_id):
+            raise ActionError("no_pending_action", "Não há ação pendente.")
+        if record["version"] != version:
+            raise ActionError("stale_action_version", "A versão mudou. Confira a nova prévia.")
+        return record
+
+    def _confirmation(self, thread, aid, version, token):
+        def apply(preview, request):
+            self._authorized(thread, token)
+            principal = Principal.from_session(self.session_service, token, thread)
+            if (request.action_id, request.version) != (aid, version):
+                raise ActionError("stale_action_version", "Confirme a prévia atual.")
+            record = self._owned_record(thread, principal, aid, version)
+            if record["status"] not in {"pending", "confirmed"}:
+                return recorded(record)
+            store = PendingActionStore(self.state_file)
+            args = thread, principal.user_id, aid, version
+            if request.decision == "no":
+                return store.cancel(*args)
+            operation, payload = record["operation"], record["payload"]
+            self.authorization.authorize_tool(principal, operation)
+            if (operation not in PREPARERS or operation != preview.operation
+                    or principal.user_id != preview.staff_user_id or payload != preview.payload.model_dump()
+                    or (operation == "add_public_followup" and record["target"] != str(payload["ticket_id"]))):
+                raise ActionError("invalid_request", "A ação diverge da prévia.")
+            draft = draft_from_payload(operation, payload)
+            if request.decision == "edit":
+                field = "text" if operation == "add_public_followup" else "description"
+                if request.text.lstrip().startswith("{"):
+                    changes = json.loads(request.text)
+                    if not isinstance(changes, dict):
+                        raise ValueError("Edição inválida.")
+                    draft.update(changes)
+                else:
+                    draft[field] = request.text
+            prepared = PREPARERS[operation](self.authorization._glpi, principal, draft)
+            if isinstance(prepared, NeedsClarification):
+                return ClarificationReply(question=prepared.question, options=list(prepared.options))
+            if request.decision == "edit" or prepared.payload.model_dump() != payload:
+                return PreviewReply(action=store.revise(*args, prepared))
+            self._character(principal.user_id, principal.role)
+            record = store.confirm(*args, keep_preview=True)
+            return execute_once(record, thread, principal, _token_hash(token),
+                                self.authorization._glpi, self.state_file)
+
+        return Confirmation(self.graph.checkpointer, thread, aid, version, apply)
+
+    def handle_decision(self, thread_id: str, request: DecisionRequest, *, session_token=None) -> ChatReply:
         with self._lock_for(thread_id):
             self._authorized(thread_id, session_token)
-            self._require_ready()
+            principal = Principal.from_session(self.session_service, session_token, thread_id)
+            try:
+                record = self._owned_record(thread_id, principal, request.action_id, request.version)
+                if record["status"] not in {"pending", "confirmed"}:
+                    return recorded(record)
+                with checkpoint_lock(self.state_file, thread_id):
+                    self._authorized(thread_id, session_token)
+                    return self._resume_decision(thread_id, principal, request, session_token)
+            except (ActionError, PreparationUnavailable, AccessDenied, ValueError) as exc:
+                raise self._decision_error(exc) from None
 
-        try:
-            principal = Principal.from_session(
-                self.session_service,
-                session_token,
-                thread_id,
-            )
-        except (AccessDenied, SessionUnavailable):
-            raise ChatBackendError(
-                "session_not_found",
-                "Sessão não encontrada.",
-                status_code=404,
-            ) from None
-
-        store = PendingActionStore(self.state_file)
-
-        try:
-            if request.decision == "yes":
-                record = store.confirm(
-                    thread_id,
-                    principal.user_id,
-                    request.action_id,
-                    request.version,
-                )
-
-                return TextReply(
-                    text=(
-                        "Confirmação registrada para a versão "
-                        f"{record['version']} da ação. "
-                        "A execução da operação ainda não foi realizada."
-                    ),
-                    sources=[],
-                    answer_status="answered",
-                )
-
-            if request.decision == "no":
-                result = store.cancel(
-                    thread_id,
-                    principal.user_id,
-                    request.action_id,
-                    request.version,
-                )
-
-                return result
-
-            if request.decision == "edit":
-                return ClarificationReply(
-                    question=(
-                        "Recebi a solicitação de alteração. "
-                        "Informe os dados completos da ação "
-                        "que deseja preparar novamente."
-                    ),
-                    options=[],
-                )
-
-            raise ChatBackendError(
-                "invalid_request",
-                "Decisão inválida.",
-                status_code=422,
-            )
-
-        except ActionError as exc:
-            raise ChatBackendError(
-                exc.code,
-                exc.message,
-                status_code=409,
-            ) from None
+    def _resume_decision(self, thread_id, principal, request, session_token):
+        record = self._owned_record(thread_id, principal, request.action_id, request.version)
+        if record["status"] not in {"pending", "confirmed"}:
+            return recorded(record)
+        flow = self._confirmation(thread_id, request.action_id, request.version, session_token)
+        pending = PendingActionStore(self.state_file).current(thread_id, principal.user_id)
+        if pending:
+            flow.show(pending)
+        result = flow.resume(request)
+        if result["type"] == "preview":
+            action = PreviewReply.model_validate(result).action
+            flow = self._confirmation(thread_id, action.action_id, action.version, session_token)
+            return PreviewReply(action=flow.show(action))
+        if result["type"] == "clarification":
+            return ClarificationReply.model_validate(result)
+        return WriteResultReply.model_validate(result)

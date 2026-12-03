@@ -28,6 +28,15 @@ class GLPIWriteOutcomeUnknownError(ConnectionError):
     """A write may have reached GLPI; check remote state before retrying."""
 
 
+class GLPITicketUnconfirmedError(GLPIWriteOutcomeUnknownError):
+    """A criação não devolveu um ID confirmável; o ticket PODE ter sido criado."""
+
+
+def _is_positive_int(value):
+    # type() is int exclui bool (True seria aceito como ID 1 por isinstance).
+    return type(value) is int and value > 0
+
+
 class GLPICollection(list):
     """A complete paginated collection, retaining list compatibility."""
 
@@ -63,7 +72,12 @@ class GLPIClient:
 
     def _send_request(self, method, url, kwargs):
         try:
-            return requests.request(method, url, **kwargs)
+            if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                kwargs["allow_redirects"] = False
+            response = requests.request(method, url, **kwargs)
+            if kwargs.get("allow_redirects") is False and 300 <= response.status_code < 400:
+                raise GLPIWriteOutcomeUnknownError("Redirecionamento durante escrita.")
+            return response
         except requests.exceptions.RequestException as exc:
             if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
                 raise GLPIWriteOutcomeUnknownError(
@@ -285,7 +299,7 @@ class GLPIClient:
             response = self._secure_request(
                 "POST",
                 url,
-                json={"content": text}
+                json={"content": text, "is_private": False}
             )
 
             if response.text.strip():
@@ -345,15 +359,21 @@ class GLPIClient:
                 }
             )
 
-            if not response.text.strip():
-                raise requests.exceptions.RequestException("Resposta do GLPI vazia, ID do ticket não recebido")
+            try:
+                data = response.json() if response.text.strip() else None
+            except ValueError as exc:
+                raise GLPITicketUnconfirmedError(
+                    "Resposta do GLPI não é JSON; o ticket pode ter sido criado. "
+                    "Verifique o GLPI antes de tentar novamente."
+                ) from exc
 
-            ticket_id = response.json().get("id")
+            if not isinstance(data, dict) or not _is_positive_int(data.get("id")):
+                raise GLPITicketUnconfirmedError(
+                    "GLPI não retornou um objeto com id válido; o ticket pode ter sido criado. "
+                    "Verifique o GLPI antes de tentar novamente."
+                )
 
-            if not isinstance(ticket_id, int) or ticket_id <= 0:
-                raise requests.exceptions.RequestException("GLPI não retornou id válido") 
-
-            return response.json()
+            return data
         
         except requests.exceptions.RequestException as e:
             logging.error(f"Falha ao criar ticket. Detalhes: {e}")
@@ -384,17 +404,35 @@ class GLPIClient:
             logging.error(f"Falha ao atribuir membro ao ticket. Detalhes: {e}")
             raise ConnectionError(f"Erro na atribuição de membro: {e}") from e
 
+    # Leitura dos participantes; use antes de qualquer correção de vínculo
+    def get_team_members(self, ticket_id):
+        if not _is_positive_int(ticket_id):
+            raise ValueError("ticket_id deve ser um inteiro positivo.")
+        return self.search_all(f"/Assistance/Ticket/{ticket_id}/TeamMember")
+
     #Abre o ticket atribuindo o requester
     def open_ticket(
         self, title,
-        content, category_id, 
-        user_id, priority=3
+        content, category_id,
+        user_id, priority=3,
+        on_created=None
         ):
+        """Cria o ticket uma única vez e vincula o requester.
+
+        user_id é validado antes de qualquer POST. on_created(ticket_id) roda
+        logo após a criação confirmada e antes do vínculo (para o chamador
+        persistir o recibo). Nunca recria o ticket: se o vínculo falhar sobe
+        TicketRequesterAssignError com o ticket_id.
+        """
+        if not _is_positive_int(user_id):
+            raise ValueError("user_id deve ser um inteiro positivo.")
 
         ticket = self.add_ticket(title, content, category_id, priority)
         ticket_id = ticket["id"]
 
         try:
+            if on_created is not None:
+                on_created(ticket_id)
 
             self.assign_member(
                 ticket_id,
