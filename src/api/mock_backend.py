@@ -120,7 +120,7 @@ class MockChatBackend:
         if role == "client":
             return [_CHARACTERS[2]]
         if role == "staff":
-            return _CHARACTERS[:2]
+            return _CHARACTERS[:5]
         raise ChatBackendError("invalid_request", "Modo de demonstração inválido.", 422)
 
     def create_session(self, character_id: int, role: str = "staff") -> SessionInfo:
