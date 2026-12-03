@@ -110,10 +110,12 @@ class MockChatBackend:
             lambda: GLPICollection("/Administration/User", [
                 {"id": 101, "username": "ana.ribeiro"},
                 {"id": 102, "username": "bruno.tavares"},
-                {"id": 103, "username": "fabio.andrade"},
-            ], 3, 1),
-            integration_username="glpi",
-        )
+                {"id": 103, "username": "carla.menezes"},
+                {"id": 104, "username": "diego.fontes"},
+                {"id": 105, "username": "elisa.moraes"},
+            ], 5, 1),
+             integration_username="glpi",
+)
 
     # ----- sessões -------------------------------------------------------
     def list_characters(self, role: str = "staff") -> list[StaffCharacter]:
