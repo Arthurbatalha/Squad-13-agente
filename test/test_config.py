@@ -51,3 +51,16 @@ def test_gemini_settings_are_configurable(monkeypatch):
     assert settings.gemini_model == "gemini-3.1-flash-lite-custom"
     assert settings.gemini_timeout_seconds == 12
     assert settings.rag_max_prompt_tokens == 4096
+
+
+@pytest.mark.parametrize("path", ["data/fin04-demo.sqlite3", "/tmp/fin04-explicit.sqlite3", ""])
+def test_state_path_is_opt_in_and_independent_of_working_directory(monkeypatch, tmp_path, path):
+    import os
+    import subprocess
+    monkeypatch.setenv("CHAT_STATE_FILE", path)
+    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    result = subprocess.run([sys.executable, "-c", "from src.config import STATE_FILE; print(STATE_FILE)"],
+                            cwd=tmp_path, env=env, text=True, capture_output=True, check=True)
+    expected = (ROOT / path).resolve() if path else ROOT / "data/agent_state.sqlite3"
+    assert Path(result.stdout.strip()) == expected
+    assert not (tmp_path / "data").exists()

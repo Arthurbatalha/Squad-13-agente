@@ -3,7 +3,7 @@
 ## Situação de aceite
 
 **Parcial: uma máquina validada; segunda máquina e reprodução por outro integrante
-pendentes; jornadas Gemini também pendentes nesta execução.** Não marcar Done apenas por existir README ou por passar em duas venvs.
+pendentes. As jornadas Gemini foram reexecutadas com sucesso na FIN-04.** Não marcar Done apenas por existir README ou por passar em duas venvs.
 Aguardam também publicação/revisão do PR desta entrega e evidência da segunda pessoa.
 
 Base: dev_v2 `ebe9df1` (ACO-01 integrada pelo PR #31), branch
@@ -167,3 +167,13 @@ conseguiu planejar com HTTP 200 no provedor, mas a geração posterior falhou em
 isolado da chamada mínima não permite declarar Gemini aprovado. Evidência:
 `/tmp/fin01-chat-retry.json` e capturas `/tmp/fin01-chat-retry-*.png`.
 API em 8001 e Vite em 5173 foram deixados ativos para teste manual.
+
+## Atualização de evidência pela FIN-04
+
+Em 08/12/2026, a nova chave permitiu as jornadas reais de procedimento,
+esclarecimento, recusa, consulta estruturada, pergunta mista e caso semelhante
+pelo frontend, todas HTTP 200. Os registros anteriores de 503/504 ficam como
+histórico, não como estado atual do ensaio. Resultados e versão candidata em
+[FIN-04](FIN-04.md) e [evidências](FIN-04-evidencias.json). Não se promete
+disponibilidade futura do provedor. A FIN-01 segue parcial por faltar outra
+máquina e a reprodução por outro integrante.

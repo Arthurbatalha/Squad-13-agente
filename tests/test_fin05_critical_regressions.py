@@ -504,6 +504,14 @@ def test_release_gate_blocks_missing_mandatory_evidence_and_keeps_ext_and_10x_ou
     assert cleared["can_mark_area08_done"] is True
     assert cleared["pending_mandatory_blockers"] == []
 
+    # A mera existência do roteiro FIN-04 não conclui a participação coletiva.
+    (tmp_path / "docs" / "FIN-04.md").write_text(
+        "FIN04_ACCEPTANCE_STATUS: pending\n", encoding="utf-8"
+    )
+    partial = evaluate_release_gate(tmp_path)
+    assert partial["can_mark_area08_done"] is False
+    assert any(b["task"] == "FIN-04" for b in partial["pending_mandatory_blockers"])
+
     # CLI em modo offline retorna 0 para os checks da FIN-05 e 2 quando --enforce-closure-gate
     # encontra pendências obrigatórias reais ainda abertas na Área 08.
     assert release_main(["--mode", "offline"]) == 0

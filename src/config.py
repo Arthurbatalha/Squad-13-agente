@@ -9,7 +9,10 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
-STATE_FILE = PROJECT_ROOT / "data" / "agent_state.sqlite3"
+# Uvicorn --env-file carrega essa opção antes da importação da aplicação.
+# Caminhos relativos são sempre resolvidos contra a raiz, não contra o cwd.
+_state_path = os.environ.get("CHAT_STATE_FILE", "").strip()
+STATE_FILE = (PROJECT_ROOT / Path(_state_path).expanduser()).resolve() if _state_path else PROJECT_ROOT / "data" / "agent_state.sqlite3"
 INDEX_DIR = PROJECT_ROOT / "data" / "index"
 
 

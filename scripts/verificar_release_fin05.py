@@ -241,7 +241,7 @@ def evaluate_release_gate(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             pending_blockers.append({
                 "task": "FIN-01",
                 "file": "docs/FIN-01.md",
-                "reason": "Aceite da FIN-01 marcado como parcial (2ª máquina e reexecução Gemini após HTTP 503 do provedor).",
+                "reason": "Aceite da FIN-01 marcado como parcial; conferir pendências atuais e histórico no relatório.",
             })
 
     # SIM-04: verificar se restam placeholders [preencher] no registro manual.
@@ -262,6 +262,13 @@ def evaluate_release_gate(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             "task": "FIN-04",
             "file": "docs/FIN-04.md",
             "reason": "Relatório do ensaio completo de demonstração pelo frontend (FIN-04) ainda não entregue na branch.",
+        })
+
+    if fin04_doc.is_file() and "FIN04_ACCEPTANCE_STATUS: pending" in fin04_doc.read_text(encoding="utf-8"):
+        pending_blockers.append({
+            "task": "FIN-04",
+            "file": "docs/FIN-04.md",
+            "reason": "Ensaio técnico entregue, mas participação/revisão e duração coletiva ainda não comprovadas.",
         })
 
     extensions_properly_blocked = EXPECTED_EXTENSIONS_BLOCKED <= BLOCKED_TOOLS

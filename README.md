@@ -287,3 +287,18 @@ acompanhamento público continuam desabilitadas.
 [RAG-01](docs/RAG-01.md), [perguntas de referência](docs/perguntas-de-referencia.md).
 Diagnóstico somente leitura: `python -m scripts.coletar_dados --help`.
 `seed/` contém o gerador do corpus de laboratório, não é etapa de instalação do chat.
+
+## Ensaio da apresentação (FIN-04)
+
+Roteiro de até cinco minutos, perguntas para copiar, duração técnica observada e
+pendências de participação coletiva estão em [FIN-04](docs/FIN-04.md) e no
+[roteiro do vídeo](docs/FIN-04-roteiro-video.md). Para preservar as sessões
+existentes, é possível selecionar um banco separado antes de iniciar a API:
+
+```bash
+CHAT_STATE_FILE=data/fin04-demo.sqlite3 python -m uvicorn src.api.app:app --env-file .env --host 127.0.0.1 --port 8001
+```
+
+Use o mesmo arquivo em todo reinício do ensaio. Isso não repara banco corrompido
+nem recupera/reenvia ações antigas incertas. Em PowerShell, defina primeiro
+`$env:CHAT_STATE_FILE="data/fin04-demo.sqlite3"` e use o comando Python normal.
