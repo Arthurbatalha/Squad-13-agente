@@ -46,6 +46,7 @@ from src.api.schemas import (
 from src.authorization.policies import AccessDenied, Principal
 from src.authorization.service import AuthorizationService
 from src.config import load_settings
+from src.glpi_integration.auth import GLPIAuthenticationError
 from src.query.service import QueryService
 from src.query.contracts import QueryAmbiguousError, QueryContractError
 from src.model.gemini_adapter import (
@@ -161,6 +162,78 @@ def _model_error(exc: BaseException) -> ChatBackendError:
     )
 
 
+class _ResilientGLPIClient:
+    """Conecta sob demanda ao GLPI e renova sessão em leituras após reset de tokens.
+
+    - Se o Uvicorn subir antes do container GLPI, conecta na primeira operação real.
+    - Se o laboratório for reiniciado/recriado e até o refresh_token expirar
+      (`GLPIAuthenticationError`), recria o cliente OAuth2 uma vez APENAS para
+      leituras (`GET`). Operações de escrita nunca são repetidas automaticamente.
+    """
+
+    def __init__(self, client_factory: Callable[[], Any], initial_client: Any = None):
+        self._factory = client_factory
+        self._client = initial_client
+        self._lock = RLock()
+
+    def _get_or_connect(self) -> Any:
+        with self._lock:
+            if self._client is None:
+                self._client = self._factory()
+            return self._client
+
+    def _reconnect_if_same(self, failed_client: Any) -> Any:
+        with self._lock:
+            if self._client is failed_client or self._client is None:
+                self._client = self._factory()
+            return self._client
+
+    def _invalidate_if_same(self, failed_client: Any) -> None:
+        with self._lock:
+            if self._client is failed_client:
+                self._client = None
+
+    def _read_call(self, method_name: str, *args, **kwargs):
+        client = self._get_or_connect()
+        try:
+            return getattr(client, method_name)(*args, **kwargs)
+        except GLPIAuthenticationError:
+            fresh = self._reconnect_if_same(client)
+            return getattr(fresh, method_name)(*args, **kwargs)
+
+    def _write_call(self, method_name: str, *args, **kwargs):
+        client = self._get_or_connect()
+        try:
+            return getattr(client, method_name)(*args, **kwargs)
+        except GLPIAuthenticationError:
+            self._invalidate_if_same(client)
+            raise
+
+    def search_all(self, *args, **kwargs):
+        return self._read_call("search_all", *args, **kwargs)
+
+    def get_by_id(self, *args, **kwargs):
+        return self._read_call("get_by_id", *args, **kwargs)
+
+    def get_timeline(self, *args, **kwargs):
+        return self._read_call("get_timeline", *args, **kwargs)
+
+    def get_team_members(self, *args, **kwargs):
+        return self._read_call("get_team_members", *args, **kwargs)
+
+    def open_ticket(self, *args, **kwargs):
+        return self._write_call("open_ticket", *args, **kwargs)
+
+    def add_follow_up(self, *args, **kwargs):
+        return self._write_call("add_follow_up", *args, **kwargs)
+
+    def add_ticket(self, *args, **kwargs):
+        return self._write_call("add_ticket", *args, **kwargs)
+
+    def assign_member(self, *args, **kwargs):
+        return self._write_call("assign_member", *args, **kwargs)
+
+
 class RealChatBackend:
     """Contrato da UI-01 sobre os componentes da Alternativa C."""
 
@@ -228,15 +301,19 @@ class RealChatBackend:
                         self.session_service_factory is None
                         and os.getenv("CHAT_CHARACTER_SOURCE", "glpi").strip().lower() == "glpi"
                     ):
-                        try:
-                            from scripts.coletar_dados import create_client
+                        from scripts.coletar_dados import create_client
 
-                            glpi_client = create_client()
+                        initial_client = None
+                        try:
+                            initial_client = create_client()
                         except Exception as exc:
                             logger.warning(
-                                "Cliente GLPI indisponível no startup (%s).",
+                                "Cliente GLPI indisponível no startup (%s); conexão ocorrerá sob demanda.",
                                 type(exc).__name__,
                             )
+                        glpi_client = _ResilientGLPIClient(
+                            create_client, initial_client=initial_client
+                        )
                     self.authorization = AuthorizationService(
                         glpi_client, disabled_tools=DISABLED_TOOLS
                     )
