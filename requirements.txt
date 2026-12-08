@@ -1,7 +1,6 @@
 # GLPI-01 — versões fixadas para validação de instalação limpa.
 # Python do projeto: CPython 3.14 (64 bits), conforme .python-version.
-# Estes pins são candidatos; só considerar a combinação validada após
-# `pip install -r requirements.txt`, `pip check` e os testes no ambiente limpo.
+# Dependências diretas fixadas; evidências por ambiente em docs/FIN-01.md.
 
 # Protótipo atual: requisições, configuração, busca e fuso horário.
 requests==2.34.2
@@ -14,7 +13,7 @@ numpy==2.5.4
 huggingface-hub==1.33.0
 psutil==7.2.2
 
-# Stack aprovada para as próximas entregas do MVP (ainda não integrada).
+# Stack integrada do MVP (LangChain, LangGraph e checkpoint SQLite).
 html2text==2025.4.15
 # chromadb removido: o MVP usa índice local (src/rag/local_index.py), ver ING-03.
 langchain==1.4.6

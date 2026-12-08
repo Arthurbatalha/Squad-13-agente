@@ -1,8 +1,4 @@
-# UI-01 — dependências da API e dos testes (somar às já existentes do projeto)
-fastapi>=0.115
-uvicorn[standard]>=0.30
-httpx>=0.27        # exigido pelo TestClient
-pytest>=8.0
-# UI-02 reutiliza SessionService; seus módulos importam configuração e cliente.
-requests>=2.32
-python-dotenv>=1.0
+# Instalar junto com requirements.txt. Versões observadas no ambiente FIN-01.
+fastapi==0.162.4
+uvicorn[standard]==0.54.0
+httpx==0.28.1

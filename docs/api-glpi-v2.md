@@ -47,16 +47,13 @@ dele. Ainda assim precisa da API habilitada (ver seção acima).
   ambos os casos o header `Content-Range: <inicio>-<fim>/<total>` vem
   presente. **Trate qualquer código 200–299 como sucesso** — é a regra que
   cobre os dois casos e não quebra quando a base cresce.
-- **Não existe filtro server-side.** Confirmado ao vivo contra os 300
-  chamados: `?filter=status==1` e `?status=1` são **ignorados
-  silenciosamente** — a resposta continua sendo a listagem inteira
-  (paginada), sem nenhum erro. A sintaxe com colchetes (`?filter[status]=1`)
-  se comporta diferente: devolve `400 ERROR_INVALID_PARAMETER`, porque é
-  interpretada como uma consulta RSQL malformada, não como um filtro por
-  campo. Nas três formas, o resultado é o mesmo na prática: não tem como
-  pedir ao servidor "só os chamados abertos" ou "só os de rede". Pagine a
-  coleção inteira (`start`/`limit`) e filtre/agregue no código do seu
-  próprio agente.
+- **Filtros dependem da sintaxe e da rota.** Os ensaios históricos com
+  `?filter=status==1` e `?status=1` foram ignorados; isso não demonstra ausência
+  geral de filtros. A API v2 prevê RSQL, que exige validação da sintaxe e do
+  contrato da rota. No MVP da Alternativa C, QueryService coleta integralmente
+  com paginação, aplica autorização e calcula filtros/agregações em Python.
+  RSQL permanece uma possibilidade posterior; não substitua a coleta atual sem
+  provar completude e equivalência das permissões e resultados.
 - A API legada `/apirest.php` **não existe** nesta instalação (não há
   `apirest.php` nem `api.php` como arquivo físico em `public/`; tudo é
   roteado via `index.php`/Symfony). Não use.
