@@ -280,6 +280,8 @@ acompanhamento público continuam desabilitadas.
 ## Referências
 
 [Enunciado](docs/enunciado.md), [rubrica](docs/rubrica.md),
+[arquitetura e rastreabilidade (FIN-03)](docs/FIN-03.md),
+[justificativa de arquitetura](docs/justificativa-arquitetura.md),
 [API GLPI](docs/api-glpi-v2.md), [ING-03](docs/ING-03.md),
 [ING-05](docs/ING-05.md), [SIM-05](docs/SIM-05.md),
 [RAG-01](docs/RAG-01.md), [perguntas de referência](docs/perguntas-de-referencia.md).
