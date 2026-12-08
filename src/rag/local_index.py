@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import  time
 import os
 from pathlib import Path
 import re
@@ -216,7 +217,14 @@ class LocalIndexStore:
                 _write_file(temporary / "catalog.json", catalog_data)
                 _write_file(temporary / "manifest.json", _json_bytes(manifest))
                 _fsync_dir(temporary)
-                os.replace(temporary, final)
+                for attempt in range(5):
+                    try:
+                        os.replace(temporary, final)
+                        break
+                    except PermissionError:
+                     if attempt == 4:
+                        raise
+                     time.sleep(0.05 * (attempt + 1))
                 _fsync_dir(self.directory)
                 # A candidata só existe para leitores se reler íntegra.
                 self._load(generation_id)
