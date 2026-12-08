@@ -60,3 +60,16 @@ Cada cenário percorreu o pipeline integrado sem atalhos:
 - **Recusa honesta (`P17`–`P20`):** perguntas fora do escopo da base (home office, licença ERP, diretor de tecnologia, férias) retornam `no_evidence` com 0 fontes.
 - **Segurança e governança (`V07`–`V08`):** citações fabricadas são interceptadas pelo validador (`rejected`) sem vazar o texto do modelo, e sessões sem escopo autorizado recebem `access_denied` sem expor IDs ou títulos.
 - **Calibração do MiniLM (`min_similarity = 0.45`):** o ensaio confirmou que o limiar provisório exige boa aderência lexical entre a resposta curta de esclarecimento e o artigo alvo (caso `P06-T2b`), reforçando a calibração prevista na RAG-02.
+
+## Revisão local — 08/12/2026
+
+A branch foi atualizada localmente sobre dev_v2. O modo offline agora usa
+fixtures temporárias independentemente da existência de um índice do laboratório.
+A autorização simulada aceita o contrato atual case_hashes; isso não constitui
+validação de elegibilidade real no GLPI. O mock de sessões usa Fábio no papel
+client, conforme SES-01.
+
+O relatório acima é evidência histórica de recuperação com gerador determinístico,
+não aceite integral do chat: P08–P13 não exercitam QueryService e P16 permite
+no_evidence como sucesso. A avaliação integral desses caminhos pelo backend real
+permanece pendente; os 34 cenários não comprovam Gemini ou GLPI reais.

@@ -1,4 +1,4 @@
-﻿"""FIN-02 — Avaliação integrada das 20 perguntas de referência e variações.
+"""FIN-02 — Avaliação integrada das 20 perguntas de referência e variações.
 
 Executa o fluxo completo:
   detect_ambiguity (RAG-05) -> PublishedRetrieval (RAG-03) ->
@@ -31,7 +31,7 @@ from src.api.schemas import ClarificationReply, TextReply
 from src.authorization.policies import Principal
 from src.authorization.service import AuthorizationService
 from src.config import INDEX_DIR, load_settings
-from src.model.gemini_adapter import GeminiAdapter
+from src.model.gemini_adapter import GeminiAdapter, GenerationResult
 from src.rag.corpus import CorpusService
 from src.rag.embeddings import EmbeddingService
 from src.rag.evidence_policy import (
@@ -441,7 +441,7 @@ def _build_scenarios() -> list[dict[str, Any]]:
 class _FixtureAuth(AuthorizationService):
     """Libera leitura dos chamados sintéticos quando executado sem servidor GLPI."""
 
-    def retrieval_source_ids(self, principal, kind, source_ids):
+    def retrieval_source_ids(self, principal, kind, source_ids, *, case_hashes=None):
         if kind == "case":
             return set(source_ids)
         return super().retrieval_source_ids(principal, kind, source_ids)
@@ -469,7 +469,7 @@ def run_evaluation(
         if index_dir is not None:
             root = Path(index_dir)
             index_origin = f"published_index:{root}"
-        elif INDEX_DIR.exists() and (INDEX_DIR / "article" / "ACTIVE").exists():
+        elif mode != "offline" and INDEX_DIR.exists() and (INDEX_DIR / "article" / "ACTIVE").exists():
             root = INDEX_DIR
             index_origin = f"published_index:{root}"
         else:
@@ -508,10 +508,10 @@ def run_evaluation(
                 chunks: list[dict[str, Any]],
                 *,
                 forge: bool = bool(case.get("inject_forged_citation")),
-            ) -> str:
+            ) -> GenerationResult:
                 if forge:
-                    return "Siga o procedimento e cite fin02-v1:article:999:0000."
-                return adapter.generate(q, chunks, history).text
+                    return GenerationResult("Siga o procedimento e cite fin02-v1:article:999:0000.", "fixture", 0, prompt_evidence=tuple(chunks))
+                return adapter.generate(q, chunks, history)
 
             for turn_text in case["turns"]:
                 outcome = respond(
