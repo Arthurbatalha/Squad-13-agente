@@ -11,9 +11,13 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-REQUIREMENTS = ROOT / "requirements.txt"
+REQUIREMENTS = (ROOT / "requirements.txt", ROOT / "requirements-api.txt")
 # Nomes da distribuição pip nem sempre coincidem com os nomes de import.
 IMPORTS = {
+    "filelock": "filelock",
+    "fastapi": "fastapi",
+    "uvicorn": "uvicorn",
+    "httpx": "httpx",
     "requests": "requests",
     "python-dotenv": "dotenv",
     "sentence-transformers": "sentence_transformers",
@@ -39,11 +43,11 @@ def main() -> int:
         return 1
 
     problems = 0
-    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
+    for line in (line for path in REQUIREMENTS for line in path.read_text(encoding="utf-8").splitlines()):
+        line = line.split("#", 1)[0].strip()
         if not line or line.startswith("#"):
             continue
-        match = re.fullmatch(r"([a-zA-Z0-9_-]+)==([a-zA-Z0-9_.+-]+)", line)
+        match = re.fullmatch(r"([a-zA-Z0-9_-]+)(?:\[[a-zA-Z0-9_,.-]+\])?==([a-zA-Z0-9_.+-]+)", line)
         if not match:
             print(f"ERRO: requisito não reconhecido: {line}")
             problems += 1

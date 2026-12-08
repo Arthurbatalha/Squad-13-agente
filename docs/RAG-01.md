@@ -90,7 +90,7 @@ CHAT_BACKEND=real
 CHAT_RESPONSE_MODE=auto
 CHAT_CHARACTER_SOURCE=glpi`
 GEMINI_API_KEY=
-GEMINI_MODEL=gemini-3.1-flash-lite
+GEMINI_MODEL=gemini-3.1-flash-lite-preview
 GEMINI_TIMEOUT_SECONDS=30
 GEMINI_MAX_RETRIES=0
 RAG_MAX_PROMPT_TOKENS=8192
@@ -120,8 +120,8 @@ Nenhuma chamada de geração é feita. O texto é rotulado como consulta de
 artigos, não como resposta sintetizada. O checkpoint conserva os turnos.
 
 Para reproduzir sem GLPI, execute `CHAT_BACKEND=real CHAT_RESPONSE_MODE=excerpts
-CHAT_CHARACTER_SOURCE=fixtures python -m uvicorn src.api.app:app --port 8000` e `npm run dev` em
-`../Squad-13-Frontend`. Abra `http://localhost:5173`, escolha um técnico e
+CHAT_CHARACTER_SOURCE=fixtures python -m uvicorn src.api.app:app --env-file .env --port 8001` e `npm run dev` em
+`../lumora-frontend`. Abra `http://localhost:5173`, escolha um técnico e
 digite uma pergunta relacionada aos artigos da geração ativa. Se a lista de
 técnicos falhar, confira a API e a configuração de leitura do laboratório GLPI.
 Para demonstrar sem o diretório GLPI, configure
@@ -238,17 +238,17 @@ Backend:
 
 ```bash
 source .venv/bin/activate
-CHAT_BACKEND=real uvicorn src.api.app:app --reload --port 8000
+python -m uvicorn src.api.app:app --env-file .env --host 127.0.0.1 --port 8001
 ```
 
 O frontend fica no repositório separado
 [lumora-frontend](https://github.com/isaaarx/lumora-frontend).
 Nos exemplos abaixo, ele é clonado como repositório irmão em
-`../Squad-13-Frontend`. Em desenvolvimento, o proxy `/api` encaminha para a
-porta 8000:
+`../lumora-frontend`. Em desenvolvimento, o proxy `/api` encaminha para a
+porta 8001:
 
 ```bash
-cd ../Squad-13-Frontend
+cd ../lumora-frontend
 npm ci
 npm run dev
 ```
@@ -280,7 +280,7 @@ python -m pytest -q test tests
 python -m pip check
 # No broken requirements found.
 
-cd ../Squad-13-Frontend
+cd ../lumora-frontend
 npm test
 npm run lint
 npm run build
@@ -433,7 +433,7 @@ Para concluir o ensaio real, com dados fictícios e o laboratório já ativo:
    `CHAT_BACKEND=real`.
 2. Confirme `GET /api/index/status` com `state=available` e a geração
    publicada.
-3. Inicie `uvicorn src.api.app:app --port 8000` e, no repositório do
+3. Inicie `python -m uvicorn src.api.app:app --env-file .env --port 8001` e, no repositório do
    frontend, `npm run dev`.
 4. Abra o frontend, escolha um técnico, pergunte “Como configuro a VPN?”,
    responda “Windows” e confira resposta, fontes e o aviso de índice.

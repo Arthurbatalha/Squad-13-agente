@@ -1,3 +1,21 @@
+# Arquitetura: decisão vigente e histórico
+
+A Alternativa C substitui as escolhas históricas abaixo. O MVP usa html2text,
+MiniLM multilíngue em CPU, vetores normalizados e índice local de matriz + catálogo
+por geração (sem Chroma). LangChain integra o Gemini e LangGraph controla o fluxo
+com checkpoint SQLite. O SQLite também registra sessões, confirmações e resultados;
+não armazena os vetores. Manifestos e ACTIVE identificam gerações publicadas.
+
+A recuperação atual usa similaridade de cosseno sobre vetores autorizados;
+não declarar busca híbrida ou qualidade de ranking validada só pela PoC histórica.
+Filtros e estatísticas do MVP são determinísticos em Python após autorização.
+O Gemini recebe somente o contexto selecionado pelo servidor; portanto a frase
+histórica sobre processamento estritamente local não descreve a geração atual.
+
+Instalação vigente: [README](../README.md). Evidência de reprodução: [FIN-01](FIN-01.md).
+
+## Histórico anterior à Alternativa C
+
 ### 3.3 - Escolha da Técnica de Recuperação
 
 A técnica de recuperação selecionada para o núcleo do sistema *Retrieval-Augmented Generation* (RAG) é a Busca Híbrida. Esta abordagem consiste na combinação sinérgica entre a busca lexical (baseada em correspondência exata de palavras-chave) e a busca semântica (baseada em vetores densos). A adoção de um método isolado apresenta limitações críticas no contexto de suporte técnico: enquanto a busca puramente semântica pode falhar ao tentar recuperar identificadores precisos (como IDs de chamados, siglas de hardware ou códigos de erro específicos), a busca puramente lexical falha ao lidar com sinônimos ou descrições contextuais de um problema. A Busca Híbrida resolve esse paradigma, garantindo alta precisão no resgate de termos exatos e, simultaneamente, compreendendo o contexto da solicitação.

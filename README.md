@@ -1,326 +1,287 @@
-# GLPI Agent Lab
+# Lumora — Squad 13
 
-Laboratório para o projeto de agente de IA sobre uma central de serviços.
-Sobe um GLPI 11 já povoado com chamados e artigos fictícios, para você
-construir um agente que responde sobre eles.
+Chat de suporte sobre artigos, chamados e soluções técnicas do GLPI. O frontend
+React é obrigatório na demonstração do MVP. Os comandos de CLI abaixo são
+operações de preparação/diagnóstico; não constituem uma entrega extra de chat.
 
-## Começando
+## Arquitetura vigente — Alternativa C
 
-    cd lab
-    cp .env.example .env
-    docker compose up -d --build
+Python executa autorização, paginação, filtros, datas, contagens e agrupamentos.
+O LLM propõe argumentos validados e gera respostas apoiadas nas fontes permitidas;
+não calcula totais nem concede permissões. A API v2 admite RSQL em contratos
+específicos, mas o MVP coleta a coleção completa e calcula em Python. As formas
+antigas de parâmetros ignoradas não comprovam ausência geral de filtros.
 
-Na primeira vez, o build da imagem do GLPI mais o download das imagens base
-leva alguns minutos (depende da sua internet). Depois disso, o banco sobe já
-populado e o GLPI fica pronto em cerca de 1 minuto.
+- Preparação: html2text; MiniLM `paraphrase-multilingual-MiniLM-L12-v2` em CPU,
+  revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, 128 tokens com especiais,
+  vetores float32 de 384 dimensões normalizados.
+- Vetores: matriz `vectors.npy` + catálogo `catalog.json` por geração local.
+  **Chroma e E5 pertencem à arquitetura anterior e não são usados.**
+- Manifestos: configuração, assinaturas, hashes e identidade da geração.
+  O ponteiro `ACTIVE` publica uma candidata validada sem misturar gerações.
+- SQLite: sessões, checkpoint LangGraph, ações/versões/resultados e ledgers
+  operacionais. Não guarda os vetores. Não garante exactly-once no GLPI externo.
+- LangChain integra Gemini; LangGraph controla pausa/retomada. A antiga proibição
+  de frameworks foi substituída pela Alternativa C.
 
-Como saber que deu certo: abra <http://localhost:8080> — a tela de login do
-GLPI aparece (não a tela de instalação). Entre com usuário `glpi`, senha
-`glpi`. Se aparecer a tela de instalação ("Instalar" / "Atualizar"), algo deu
-errado — veja "Recomeçar do zero" abaixo antes de investigar mais.
+## 1. Requisitos e repositórios
 
-Você **não** precisa instalar o GLPI nem rodar nenhum script de preparação:
-o banco e as credenciais da API já sobem prontos.
+Use CPython **3.14 de 64 bits** (série em `.python-version`), Git, Docker Engine
+com Compose v2, Node.js 22 e npm. Dependências diretas Python estão fixadas nos
+dois requirements; transitivas continuam resolvidas pelo pip. O frontend usa seu
+próprio package-lock.json com `npm ci`. A combinação observada e a situação da
+segunda máquina estão em [docs/FIN-01.md](docs/FIN-01.md).
 
-## O que ler, nesta ordem
+Clone os dois repositórios como pastas irmãs. Comandos a partir da pasta pai:
 
-1. [`docs/enunciado.md`](docs/enunciado.md) — o projeto, sprint a sprint
-2. [`docs/rubrica.md`](docs/rubrica.md) — como você é avaliado
-3. [`docs/api-glpi-v2.md`](docs/api-glpi-v2.md) — a API, e as armadilhas dela
-4. [`docs/glpi.http`](docs/glpi.http) — requisições prontas para rodar
-5. [`lab/oauth-client.md`](lab/oauth-client.md) — as credenciais da API
-6. [`docs/perguntas-de-referencia.md`](docs/perguntas-de-referencia.md) — as
-   perguntas da apresentação final
-
-## Recomeçar do zero
-
-    cd lab && docker compose down -v && docker compose up -d --build
-
-Isso apaga tudo que você criou no GLPI e restaura o laboratório original.
-Como todo o dado é fictício, teste à vontade.
-
-## Requisitos
-
-Docker e Docker Compose. Nada além disso — a linguagem do seu agente é sua
-escolha.
-
-## Para o professor
-
-`seed/` contém o gerador do corpus e não é usado pelos alunos.
-Veja [`seed/README.md`](seed/README.md).
-
-## Preparação da aplicação Python (GLPI-01)
-
-Na raiz do repositório, crie um ambiente virtual e instale as dependências
-de teste, sem baixar a stack completa nem um modelo de IA:
-
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install pytest python-dotenv tzdata
+```bash
+git clone --branch dev_v2 https://github.com/Arthurbatalha/Squad-13-agente.git
+git clone https://github.com/isaaarx/lumora-frontend.git
+cd Squad-13-agente
 ```
 
-Copie `.env.example` para `.env` **na raiz** do repositório e preencha
-`GLPI_CLIENT_ID` e `GLPI_CLIENT_SECRET` com os valores locais do laboratório.
-Nunca versione o arquivo `.env` nem exponha tokens.
+Para revisar uma branch antes do merge, use o nome da branch do PR no lugar de
+`dev_v2`. Registre `git rev-parse HEAD` em ambos os repositórios.
 
-- `GLPI_BASE_URL_V1` é a base de autenticação (`/api.php`) para `/token`.
-- `GLPI_BASE_URL_V2` é a base de recursos (`/api.php/v2`).
-- `APP_TIMEZONE=America/Fortaleza` define o fuso IANA; em Windows,
-  o pacote `tzdata` fornece dados de fuso quando necessário.
-- A configuração é carregada por `src/config.py` a partir da raiz do projeto,
-  independentemente da pasta atual do terminal.
+## 2. Instalar o backend
 
-Testes locais, sem GLPI ou Gemini:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q test/test_contracts.py test/test_config.py
-```
-
-Para iniciar o protótipo após preparar o GLPI e o `.env`:
-
-```powershell
-.\.venv\Scripts\python.exe -m src.main
-```
-
-O comando da aplicação é o modo previsto para execução por pacote,
-mas a integração real com GLPI e a busca semântica dependem da instalação
-completa e serão validadas separadamente. A presença dos testes acima não
-comprova integração real nem execução com Gemini.
-
-## Ambiente Python do projeto
-
-Use CPython **3.14** de 64 bits. A série está registrada em `.python-version`.
-Na raiz do projeto, crie e ative o ambiente virtual.
-
-**Linux e macOS**
+Linux/macOS (substitua python3.14 pelo executável local dessa série):
 
 ```bash
 python3.14 -m venv .venv
 source .venv/bin/activate
-```
-
-**Windows (PowerShell)**
-
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-Com o ambiente ativo, instale e confira as dependências do backend e dos testes.
-
-```bash
+python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt -r requirements-api.txt
 python --version
 python -m pip check
 python scripts/verify_environment.py
-python -m pytest -q test tests
 ```
 
-O verificador confere a série do Python, os pacotes fixados e seus imports.
-Os pesos do MiniLM são carregados sob demanda. O laboratório GLPI usa Docker
-e Docker Compose.
+Windows PowerShell, na raiz do backend:
 
-## Busca na Alternativa C
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt -r requirements-api.txt
+python --version
+python -m pip check
+python scripts/verify_environment.py
+```
 
-A ING-01 prepara o HTML com html2text. A ING-02 usa MiniLM multilíngue em CPU
-para gerar vetores normalizados de 384 dimensões. A ING-03 publica uma matriz
-e um catálogo locais por geração. A RAG-03 consulta a geração publicada,
-aplica o escopo do técnico e vetoriza somente a pergunta. O SQLite da API
-armazena o estado das sessões e os checkpoints. Detalhes em
-[ING-02](docs/ING-02.md), [ING-03](docs/ING-03.md) e [RAG-03](docs/RAG-03.md).
+Se a política de execução impedir ativação no Windows, use diretamente
+`.\.venv\Scripts\python.exe` no lugar de `python`. O passo PyTorch seleciona a
+build CPU; não é necessário CUDA. Imports não baixam pesos do modelo.
 
-## Diagnóstico do laboratório — GLPI-05
+## 3. Laboratório GLPI e configuração privada
 
-O script `scripts/coletar_dados.py` utiliza o cliente GLPI comum e a
-configuração central para gerar um diagnóstico da instância consultada.
-
-### Configuração
-
-O arquivo `.env` da raiz deve conter os valores válidos de:
-
-- `GLPI_BASE_URL_V1`
-- `GLPI_BASE_URL_V2`
-- `GLPI_CLIENT_ID`
-- `GLPI_CLIENT_SECRET`
-
-Configure também `GLPI_USERNAME` e `GLPI_PASSWORD` conforme o laboratório.
-Não inclua credenciais nos commits.
-
-O arquivo `lab/.env` configura o laboratório Docker e tem finalidade
-diferente do `.env` da aplicação.
-
-### Gerar o relatório
-
-Com o laboratório iniciado e as dependências Python instaladas, execute
-na raiz do projeto:
+Na raiz do backend, Linux/macOS:
 
 ```bash
-source .venv/bin/activate
-python -m scripts.coletar_dados --glpi-version 11.0.8
+cp .env.example .env
+cp lab/.env.example lab/.env
+docker compose -f lab/docker-compose.yml up -d --build
+docker compose -f lab/docker-compose.yml ps
 ```
 
-Substitua `11.0.8` pela versão conferida na instância. Esse argumento é
-informado pelo operador; o script não detecta a versão automaticamente.
+PowerShell usa `Copy-Item .env.example .env` e
+`Copy-Item lab/.env.example lab/.env`, seguidos dos mesmos comandos Docker.
+Não sobrescreva arquivos .env existentes; edite os campos necessários.
+O GLPI fica em http://localhost:8080. O login de laboratório é `glpi` / `glpi`.
+O banco já vem semeado com dados fictícios; não rode o seed novamente.
+Se contêineres existentes estiverem apenas parados, use `docker compose -f
+lab/docker-compose.yml start`. Não use `down -v` para resolver conexão recusada:
+isso apaga os dados e as gravações de demonstração.
 
-O resultado é salvo em [docs/diagnostico-glpi.md](docs/diagnostico-glpi.md),
-com instante e escopo da coleta, totais, distribuições por status e
-categoria e exemplos JSON com os textos de nome e conteúdo omitidos.
-
-As contagens são calculadas a partir da API. Não são valores fixos
-copiados do seed e podem mudar conforme o estado do laboratório.
-
-### Evidências da validação
-
-Implementação registrada no commit `3fa987e`.
-
-Testes automatizados:
-
-```bash
-python -m pytest -q test
-```
-
-Resultado informado na execução: `57 passed in 0.37s`.
-
-Coleta real realizada com `--glpi-version 11.0.8`:
-
-| Coleção | Registros | Páginas |
-|---|---:|---:|
-| Chamados | 300 | 12 |
-| Categorias | 6 | 1 |
-| Usuários | 21 | 1 |
-| Artigos | 40 | 2 |
-
-As quatro coleções foram informadas como completas pelo script.
-
-### Falha controlada de conexão
-
-Após gerar um relatório válido, foi executado:
-
-```bash
-sha256sum docs/diagnostico-glpi.md
-
-GLPI_BASE_URL_V1=http://127.0.0.1:1/api.php \
-GLPI_BASE_URL_V2=http://127.0.0.1:1/api.php/v2 \
-python -m scripts.coletar_dados --glpi-version 11.0.8
-
-echo "Código de saída: $?"
-sha256sum docs/diagnostico-glpi.md
-```
-
-Resultado observado: `ConnectionError`, código de saída `1` e mensagem
-informando que nenhum relatório novo foi publicado. Os hashes antes e
-depois foram iguais, comprovando a preservação do relatório existente.
-
-Esse cenário utiliza uma URL inacessível apenas naquela execução.
-A coleta real, os testes automatizados com simulações e a falha
-controlada são evidências distintas. Não foi realizado ensaio Gemini
-nesta validação.
-
-
-## RAG-04 — geração Gemini com contexto limitado
-
-A geração fica isolada em `src/model/gemini_adapter.py`; a busca MiniLM continua
-independente e deve fornecer somente evidências autorizadas, já selecionadas,
-com `source_type`, `source_id`, `title`, `content`, `source_reference` e
-`chunk_id`. O adaptador não consulta GLPI nem executa recuperação.
-
-Configure no `.env` do backend:
+Edite o `.env` **da raiz do backend**, conforme `.env.example`:
 
 ```dotenv
-GEMINI_API_KEY=sua-chave
-GEMINI_MODEL=gemini-3.1-flash-lite
-GEMINI_TIMEOUT_SECONDS=30
-RAG_MAX_PROMPT_TOKENS=8192
+CHAT_BACKEND=real
+CHAT_RESPONSE_MODE=gemini
+CHAT_CHARACTER_SOURCE=glpi
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.1-flash-lite-preview
+GLPI_BASE_URL_V1=http://localhost:8080/api.php
+GLPI_BASE_URL_V2=http://localhost:8080/api.php/v2
+GLPI_CLIENT_ID=
+GLPI_CLIENT_SECRET=
+GLPI_USERNAME=glpi
+GLPI_PASSWORD=glpi
+APP_TIMEZONE=America/Fortaleza
+GLPI_SOURCE_TIMEZONE=
+RAG01_COOKIE_SECURE=0
 ```
 
-A chave não deve ser enviada ao React, incluída em prompts, logs ou checkpoints.
-O orçamento considera instruções, histórico, pergunta, metadados e evidências.
-A estimativa padrão é conservadora (bytes UTF-8 / 3), não substitui a medição
-oficial de tokens do provedor. Evidências são limitadas a quatro por padrão e
-seu conteúdo é reduzido até caber; se instruções/histórico/pergunta sozinhos
-ultrapassarem o orçamento, a geração falha explicitamente.
+Preencha client_id e client_secret do laboratório usando
+[lab/oauth-client.md](lab/oauth-client.md); chaves reais nunca são copiadas para
+documentos, Git ou frontend. `lab/.env` configura o Docker, não o chatbot.
+Configure `GLPI_SOURCE_TIMEZONE` somente após conferir o fuso da origem se suas
+datas vierem sem offset. Datas com offset preservam o instante; calendário da
+aplicação usa America/Fortaleza. Veja [CON-04](docs/CON-04.md).
 
-Testes sem Gemini real:
+Para testar sem Gemini, use `CHAT_RESPONSE_MODE=excerpts`: exibe trechos reais,
+não uma resposta gerada. `auto` escolhe Gemini se houver chave. Para simular
+apenas os estados da UI, `CHAT_BACKEND=mock`; esse modo não comprova GLPI,
+recuperação ou Gemini. Personagens `fixtures` também são simulação explícita.
+
+## 4. Modelo e primeira indexação
+
+Com ambiente ativo, laboratório acessível e .env preenchido:
 
 ```bash
-python -m pytest -q tests/test_model_adapter.py
+python -m scripts.verificar_embeddings --download --batch-size 2 --threads 2
+python -m src.main sync
+python -m src.main sync-cases
 ```
 
-O teste automatizado usa modelo falso injetado. Ele não comprova chave válida,
-acesso, disponibilidade, cotas ou comportamento real do modelo. A demonstração
-real deve ser autorizada pelo squad e executada com a chave local configurada.
+O primeiro comando permite baixar a revisão fixa, usa fixtures sintéticas e
+verifica o MiniLM real em CPU. Não é ensaio GLPI/Gemini. Pode demorar conforme a
+rede; os pesos ficam no cache Hugging Face do usuário. Os comandos sync leem o
+GLPI pelo cliente comum com paginação completa e publicam arquivos locais.
+Retorno 0 significa publicação/no_changes; 1 indica falha. Não há gravação no
+GLPI nesses comandos. A ingestão de casos percorre as Timelines elegíveis.
 
-## RAG-01 — conversa integrada
+Artigos e casos possuem gerações e estados independentes:
 
-A conversa do React passa a usar o backend real quando `CHAT_BACKEND=real`:
-FastAPI, agente LangChain com checkpoint SQLite, recuperação publicada da
-RAG-03, geração Gemini da RAG-04 e validação da RAG-05. O mock continua
-disponível com `CHAT_BACKEND=mock`.
+| Local | Finalidade |
+| --- | --- |
+| `data/index/article/` | Artigos publicados |
+| `data/index/case/` | Casos técnicos sanitizados |
+| `gen-*/manifest.json`, `catalog.json`, `vectors.npy` | Geração imutável |
+| `ACTIVE` e `sync_manifest.json` por coleção | Publicação e assinatura |
+| `data/article_sync_runs.sqlite3`, `data/case_sync_runs.sqlite3` | Tentativas e resultados |
+| `data/*_sync.lock.sqlite3` | Exclusão entre processos de sincronização |
+| `data/agent_state.sqlite3` | Sessões, checkpoints e ações |
+| `data/agent_state.sqlite3.confirmation-locks/` | Serialização local de retomada |
 
-Para testar agora sem Gemini, use `CHAT_BACKEND=real` e
-`CHAT_RESPONSE_MODE=excerpts` (ou `auto` com `GEMINI_API_KEY` vazia). O chat
-mostra os trechos do índice publicado e suas fontes, após autorização da
-sessão. Esses trechos são dados recuperados, não uma resposta gerada por IA.
-`CHAT_RESPONSE_MODE=gemini` mantém o fluxo de geração e validação.
-Se o diretório GLPI do laboratório estiver inacessível, use
-`CHAT_CHARACTER_SOURCE=fixtures` para mostrar três técnicos sintéticos. O
-servidor ainda emite a sessão staff e aplica a autorização; a recuperação
-continua usando o índice publicado. O padrão `glpi` lê os IDs reais do
-laboratório.
+O startup da API sincroniza **artigos**. Casos são publicados manualmente com
+`sync-cases`. Depois, mensagens consultam a geração publicada e codificam apenas
+a pergunta; não sincronizam nem recalculam embeddings de documentos. Uma falha
+preserva a geração válida anterior e sinaliza `stale`; sem geração, `unavailable`.
+Leituras ainda aplicam autorização e elegibilidade atual dos casos. Não apague o
+SQLite ou o índice para tentar resolver resultado parcial/incerto.
 
-O cookie `rag01_session` é `HttpOnly`; o banco guarda apenas o hash do token.
-O `thread_id` sozinho não autoriza outra sessão. A troca de personagem cria
-um contexto novo, invalida o anterior e descarta o checkpoint antigo. O
-histórico fica no SQLite e é retomado após reiniciar o backend.
+## 5. Iniciar API e frontend
 
-Configuração e exemplos sem segredos estão em
-[.env.example](.env.example) e [docs/RAG-01.md](docs/RAG-01.md). O frontend
-da conversa fica no repositório separado
-[lumora-frontend](https://github.com/isaaarx/lumora-frontend).
-Nos exemplos abaixo, ele é clonado como repositório irmão em
-`../Squad-13-Frontend`.
-
-Para executar o backend:
+Terminal 1, raiz do backend com ambiente ativo:
 
 ```bash
-source .venv/bin/activate
-CHAT_BACKEND=real uvicorn src.api.app:app --reload --port 8000
+python -m uvicorn src.api.app:app --env-file .env --host 127.0.0.1 --port 8001
 ```
 
-Em outro terminal, no repositório do frontend:
+`--env-file .env` carrega CHAT_BACKEND antes de criar o app. Aguarde
+`Application startup complete`. Porta 8080 é do GLPI; 8001 é da API.
+
+Terminal 2, a partir da raiz do backend:
 
 ```bash
-cd ../Squad-13-Frontend
+cd ../lumora-frontend
 npm ci
-npm run dev
+npm test
+npm run build
+npm run dev -- --host localhost --port 5173
 ```
 
-Testes da integração:
+Se o proxy local for diferente, crie `.env.local` no **frontend** com
+`VITE_API_PROXY=http://127.0.0.1:8001` e reinicie o Vite. Não coloque a chave
+Gemini no frontend. Abra http://localhost:5173 e escolha um técnico fictício do
+laboratório; o servidor atribui o papel staff e a autorização. Não há seleção
+livre de privilégios na UI.
+
+Terminal 3, com curl (no Windows use curl.exe):
 
 ```bash
-python -m pytest -q tests/test_rag_graph.py tests/integration/test_graph_resume.py
-python -m pytest -q test tests
+curl http://localhost:5173/api/health
+curl http://localhost:5173/api/index/status
+```
+
+Health deve indicar `adapter=real`. Índice deve estar `available` para o ensaio
+normal; `stale` exige registrar a falha da atualização e `unavailable` não é base
+vazia. Health sozinho não comprova Gemini, GLPI ou qualidade de resposta.
+
+## 6. Jornadas e confirmação
+
+Teste pela UI:
+
+1. “Como configuro a VPN corporativa no Windows?” — resposta com fontes.
+2. “Como configuro a VPN?” — esclarecimento; responda “Windows”.
+3. “Quantos chamados estão abertos no momento?” — cálculo no backend Python.
+4. “A VPN cai depois de alguns segundos. Já aconteceu antes? O que resolveu?” —
+   casos com solução vinculada e referências.
+5. “Qual é a política de home office da empresa?” — recusa sem evidência.
+
+Respostas variam com o corpus e precisam ser conferidas nas fontes.
+Para demonstrar escrita somente no laboratório, use um título fixture único:
+
+```text
+abrir chamado: {"title":"FIN-01 fixture revisao","description":"Teste controlado de confirmação.","category":"Rede e Conectividade","requester":"fabio.andrade","priority":3}
+```
+
+Leia a prévia. `não` cancela; `editar: nova descrição` gera nova versão;
+`sim` confirma explicitamente a versão exibida. O frontend envia action_id e
+version à rota decisions; texto/modelo/evidência não concede aprovação.
+Para acompanhamento, substitua ID_DO_TESTE pelo número criado:
+
+```text
+adicionar acompanhamento: {"ticket_id":ID_DO_TESTE,"text":"FIN-01 fixture: acompanhamento público."}
+```
+
+Confirme somente se desejar gravar e confira o requester e a Timeline no GLPI.
+Em `partial`, preserve ticket_id e confira a associação. Em `uncertain`, confira
+se o GLPI aplicou a operação antes de iniciar outra ação. Uma nova confirmação
+não reenvia nem repara automaticamente. Veja [ACO-01](docs/ACO-01.md) e
+[ACO-04](docs/ACO-04.md). Para retomar, reinicie a API preservando o SQLite e
+reabra a aba no mesmo navegador/origem; a sessão usa cookie HttpOnly. O contrato
+atual não devolve a transcrição completa após recarregar a página.
+
+## 7. Testes e evidência em duas máquinas
+
+Primeiro baixe a revisão fixa conforme seção 4: a avaliação FIN-02 offline usa
+MiniLM real com fixtures e gerador determinístico. Com ambiente ativo:
+
+```bash
+python scripts/verify_environment.py
 python -m pip check
+python -m pytest -q tests/test_write_guards.py tests/integration/test_write_resume.py
+python -m pytest -q test tests
 ```
 
-No repositório do frontend:
+Os testes automatizados usam clientes/geradores injetados e SQLite/índices
+temporários. Não comprovam por si só uma resposta Gemini real. A demonstração
+real exige laboratório, índice, chave/cota e conferência das fontes; o relatório
+FIN-02 histórico não substitui essa conferência integral.
 
-```bash
-npm test && npm run build
-```
+Em **cada máquina**, registre sistema, CPU, Python, Node/npm, Docker/Compose,
+commits dos dois repositórios, comandos, códigos de saída, resultados e correções
+sem segredos. Use [modelo de registro](docs/FIN-01-registro-maquina.md).
+[FIN-01](docs/FIN-01.md) registra o que realmente foi executado; duas venvs na
+mesma máquina não satisfazem o requisito de dois integrantes/máquinas.
 
-O backend não serve mais o build do React por padrão; o frontend usa o proxy
-do Vite (`/api` → `http://localhost:8000`) ou uma origem configurada em
-`CORS_ORIGINS`.
+Se o provedor devolver `model_unavailable` (503) ou `model_timeout`, registre o
+erro e o horário. `excerpts` permite conferir recuperação sem geração, mas não
+comprova Gemini. Chave ausente, cota e indisponibilidade são situações diferentes;
+não altere permissões, corte ou validação de fontes para esconder a falha.
 
-Os testes usam SQLite e índice temporários com provedor determinístico. O
-ensaio com Gemini real depende de chave, cota e índice publicado; sem esses
-recursos ele não é declarado aprovado. Limites de histórico, iterações,
-tentativas, timeout e catálogo estão documentados em
-[docs/RAG-01.md](docs/RAG-01.md).
+## 8. Publicação e limites
 
-## Consulta estruturada de chamados
+Vercel publica o frontend; `vercel.json` encaminha `/api` para uma API HTTPS.
+VITE_API_PROXY vale somente no desenvolvimento. A API publicada precisa ter sua
+própria configuração privada, MiniLM, índices e acesso ao GLPI. `localhost:8080`
+na nuvem não alcança o laboratório do seu PC. Configure RAG01_COOKIE_SECURE=1
+atrás de HTTPS e preserve sessão/índices em armazenamento durável. Arquivos locais
+em serviços efêmeros se perdem ao reiniciar; não anuncie retomada durável sem
+validar o armazenamento do deploy. O deploy não foi validado pela FIN-01 local.
 
-A CON-04 aplica filtros e calcula totais e agrupamentos por ID no
-`QueryService`. Consulte o contrato, exemplos e o procedimento de ensaio
-em [CON-04](docs/CON-04.md).
+As telas de listagem/edição do Lumora ainda usam fixtures locais; a conversa
+usa a API. Gemini não tem busca livre na internet. O corte de similaridade 0.45
+é provisório, sujeito à RAG-02. Extensões de escrita fora de abertura e
+acompanhamento público continuam desabilitadas.
+
+## Referências
+
+[Enunciado](docs/enunciado.md), [rubrica](docs/rubrica.md),
+[API GLPI](docs/api-glpi-v2.md), [ING-03](docs/ING-03.md),
+[ING-05](docs/ING-05.md), [SIM-05](docs/SIM-05.md),
+[RAG-01](docs/RAG-01.md), [perguntas de referência](docs/perguntas-de-referencia.md).
+Diagnóstico somente leitura: `python -m scripts.coletar_dados --help`.
+`seed/` contém o gerador do corpus de laboratório, não é etapa de instalação do chat.
