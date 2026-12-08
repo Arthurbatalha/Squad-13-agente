@@ -1,0 +1,699 @@
+{
+  "task": "FIN-02",
+  "title": "Avaliação integrada das 20 perguntas de referência e variações",
+  "generated_at_utc": "2026-12-08T03:46:29.857127+00:00",
+  "generation_mode": "offline_deterministic_grounded",
+  "index_origin": "temporary_fixture_index_minilm",
+  "min_similarity": 0.45,
+  "summary": {
+    "total_scenarios": 34,
+    "passed": 34,
+    "failed": 0,
+    "pass_rate": 1.0
+  },
+  "results": [
+    {
+      "id": "P01",
+      "category": "A - Direta",
+      "label": "VPN no Windows",
+      "turns": [
+        "Como configuro a VPN corporativa no Windows?"
+      ],
+      "effective_question": "Como configuro a VPN corporativa no Windows?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "101",
+          "title": "Configurar a VPN corporativa no Windows",
+          "chunk_id": "ing-01-v2:article:101:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Configurar a VPN corporativa no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:101:0000): Para configurar a VPN corporativa no Windows 10 ou Windows 11, abra Configurações > Rede e Internet > VPN ",
+      "latency_ms": 329.9,
+      "passed": true
+    },
+    {
+      "id": "P02",
+      "category": "A - Direta",
+      "label": "Tamanho mínimo da senha",
+      "turns": [
+        "Qual o tamanho mínimo da senha de rede?"
+      ],
+      "effective_question": "Qual o tamanho mínimo da senha de rede?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "103",
+          "title": "Tamanho mínimo e política da senha de rede",
+          "chunk_id": "ing-01-v2:article:103:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Tamanho mínimo e política da senha de rede (/Knowledgebase/Article, chunk ing-01-v2:article:103:0000): A senha de rede corporativa deve ter tamanho mínimo de 12 caracteres, combinando letras maiúsculas, let",
+      "latency_ms": 53.39,
+      "passed": true
+    },
+    {
+      "id": "P03",
+      "category": "A - Direta",
+      "label": "Impressora do andar",
+      "turns": [
+        "Como instalo a impressora do meu andar?"
+      ],
+      "effective_question": "Como instalo a impressora do meu andar?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "106",
+          "title": "Instalar impressora de rede no Windows",
+          "chunk_id": "ing-01-v2:article:106:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Instalar impressora de rede no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:106:0000): Para instalar a impressora de rede compartilhada do seu andar no Windows, pressione Win+R, digite \\\\\\impres",
+      "latency_ms": 41.59,
+      "passed": true
+    },
+    {
+      "id": "P04",
+      "category": "A - Direta",
+      "label": "Caixa de e-mail cheia",
+      "turns": [
+        "O que faço quando a caixa de e-mail enche?"
+      ],
+      "effective_question": "O que faço quando a caixa de e-mail enche?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "108",
+          "title": "O que fazer quando a caixa de e-mail enche",
+          "chunk_id": "ing-01-v2:article:108:0000"
+        }
+      ],
+      "reply_preview": "De acordo com O que fazer quando a caixa de e-mail enche (/Knowledgebase/Article, chunk ing-01-v2:article:108:0000): Quando a caixa de e-mail atingir o limite de armazenamento, esvazie as pastas Itens Excluídos e Lixo El",
+      "latency_ms": 60.2,
+      "passed": true
+    },
+    {
+      "id": "P05-T1",
+      "category": "B - Ambígua (Turno 1)",
+      "label": "VPN sem SO",
+      "turns": [
+        "Como configuro a VPN?"
+      ],
+      "effective_question": "Como configuro a VPN?",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "vpn_sistema_operacional",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Qual sistema operacional você usa? O procedimento da VPN é diferente no Windows e no macOS.",
+      "latency_ms": 0.04,
+      "passed": true
+    },
+    {
+      "id": "P05-T2a",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "VPN -> Windows",
+      "turns": [
+        "Como configuro a VPN?",
+        "Windows"
+      ],
+      "effective_question": "Como configuro a VPN? Windows",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "101",
+          "title": "Configurar a VPN corporativa no Windows",
+          "chunk_id": "ing-01-v2:article:101:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Configurar a VPN corporativa no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:101:0000): Para configurar a VPN corporativa no Windows 10 ou Windows 11, abra Configurações > Rede e Internet > VPN ",
+      "latency_ms": 62.41,
+      "passed": true
+    },
+    {
+      "id": "P05-T2b",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "VPN -> macOS",
+      "turns": [
+        "Como configuro a VPN?",
+        "macOS"
+      ],
+      "effective_question": "Como configuro a VPN? macOS",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "102",
+          "title": "Configurar a VPN corporativa no macOS",
+          "chunk_id": "ing-01-v2:article:102:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Configurar a VPN corporativa no macOS (/Knowledgebase/Article, chunk ing-01-v2:article:102:0000): Para configurar a VPN corporativa no macOS, acesse Ajustes do Sistema > Rede > Adicionar Configuração de VPN",
+      "latency_ms": 51.69,
+      "passed": true
+    },
+    {
+      "id": "P06-T1",
+      "category": "B - Ambígua (Turno 1)",
+      "label": "Redefinir senha sem caminho",
+      "turns": [
+        "Como redefino minha senha?"
+      ],
+      "effective_question": "Como redefino minha senha?",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "senha_caminho",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Você ainda consegue acessar seu e-mail ou o segundo fator (token)? Se sim, a senha pode ser redefinida pelo autoatendimento; se não, o caminho é pelo suporte.",
+      "latency_ms": 0.04,
+      "passed": true
+    },
+    {
+      "id": "P06-T2a",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "Senha -> Autoatendimento",
+      "turns": [
+        "Como redefino minha senha?",
+        "Ainda tenho acesso"
+      ],
+      "effective_question": "Como redefino minha senha? Ainda tenho acesso",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "104",
+          "title": "Redefinir a senha de rede pelo autoatendimento",
+          "chunk_id": "ing-01-v2:article:104:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Redefinir a senha de rede pelo autoatendimento (/Knowledgebase/Article, chunk ing-01-v2:article:104:0000): Se você ainda possui acesso ao seu e-mail corporativo ou ao segundo fator (token), acesse o portal ",
+      "latency_ms": 59.81,
+      "passed": true
+    },
+    {
+      "id": "P06-T2b",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "Senha -> Suporte",
+      "turns": [
+        "Como redefino minha senha?",
+        "Perdi o acesso"
+      ],
+      "effective_question": "Como redefino minha senha? Perdi o acesso",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "105",
+          "title": "Redefinir a senha de rede com o suporte",
+          "chunk_id": "ing-01-v2:article:105:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Redefinir a senha de rede com o suporte (/Knowledgebase/Article, chunk ing-01-v2:article:105:0000): Perdi o acesso e preciso redefinir a senha de rede: quando o usuário perdeu o acesso ao e-mail ou ao token",
+      "latency_ms": 45.39,
+      "passed": true
+    },
+    {
+      "id": "P07-T1",
+      "category": "B - Ambígua (Turno 1)",
+      "label": "Instalar impressora sem tipo",
+      "turns": [
+        "Como instalo uma impressora?"
+      ],
+      "effective_question": "Como instalo uma impressora?",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "impressora_tipo",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "A impressora é de rede (a do seu andar, no servidor de impressão) ou está ligada direto por cabo USB à sua estação?",
+      "latency_ms": 0.04,
+      "passed": true
+    },
+    {
+      "id": "P07-T2a",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "Impressora -> Rede",
+      "turns": [
+        "Como instalo uma impressora?",
+        "De rede"
+      ],
+      "effective_question": "Como instalo uma impressora? De rede",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "106",
+          "title": "Instalar impressora de rede no Windows",
+          "chunk_id": "ing-01-v2:article:106:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Instalar impressora de rede no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:106:0000): Para instalar a impressora de rede compartilhada do seu andar no Windows, pressione Win+R, digite \\\\\\impres",
+      "latency_ms": 65.02,
+      "passed": true
+    },
+    {
+      "id": "P07-T2b",
+      "category": "B - Ambígua (Turno 2)",
+      "label": "Impressora -> USB",
+      "turns": [
+        "Como instalo uma impressora?",
+        "USB"
+      ],
+      "effective_question": "Como instalo uma impressora? USB",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "107",
+          "title": "Instalar impressora USB local no Windows",
+          "chunk_id": "ing-01-v2:article:107:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Instalar impressora USB local no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:107:0000): Para instalar uma impressora ligada diretamente por cabo USB local à sua estação Windows, conecte o cabo ",
+      "latency_ms": 54.57,
+      "passed": true
+    },
+    {
+      "id": "P08",
+      "category": "C - Estruturada",
+      "label": "Chamados abertos no momento",
+      "turns": [
+        "Quantos chamados estão abertos no momento?"
+      ],
+      "effective_question": "Quantos chamados estão abertos no momento?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 39.79,
+      "passed": true
+    },
+    {
+      "id": "P09",
+      "category": "C - Estruturada",
+      "label": "Categoria com mais chamados",
+      "turns": [
+        "Qual categoria concentra mais chamados?"
+      ],
+      "effective_question": "Qual categoria concentra mais chamados?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 49.82,
+      "passed": true
+    },
+    {
+      "id": "P10",
+      "category": "C - Estruturada",
+      "label": "Chamados de rede últimos 60 dias",
+      "turns": [
+        "Quantos chamados de rede foram abertos nos últimos 60 dias?"
+      ],
+      "effective_question": "Quantos chamados de rede foram abertos nos últimos 60 dias?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 51.49,
+      "passed": true
+    },
+    {
+      "id": "P11",
+      "category": "C - Estruturada",
+      "label": "Status do chamado 42",
+      "turns": [
+        "Qual o status do chamado 42?"
+      ],
+      "effective_question": "Qual o status do chamado 42?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 48.27,
+      "passed": true
+    },
+    {
+      "id": "P12",
+      "category": "C - Estruturada",
+      "label": "Técnico do chamado 13",
+      "turns": [
+        "Quem é o técnico responsável pelo chamado 13?"
+      ],
+      "effective_question": "Quem é o técnico responsável pelo chamado 13?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 51.8,
+      "passed": true
+    },
+    {
+      "id": "P13",
+      "category": "C - Estruturada",
+      "label": "Técnico com mais atribuições",
+      "turns": [
+        "Quantos chamados o técnico com mais atribuições tem?"
+      ],
+      "effective_question": "Quantos chamados o técnico com mais atribuições tem?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 50.21,
+      "passed": true
+    },
+    {
+      "id": "P14",
+      "category": "D - Similaridade",
+      "label": "VPN cai após segundos",
+      "turns": [
+        "Abri um chamado dizendo que a VPN cai depois de alguns segundos. Já aconteceu antes? O que resolveu?"
+      ],
+      "effective_question": "Abri um chamado dizendo que a VPN cai depois de alguns segundos. Já aconteceu antes? O que resolveu?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "case",
+          "source_id": "7",
+          "title": "Chamado 7 — Queda de conexão VPN após poucos segundos no macOS",
+          "chunk_id": "ing-01-v2:case:7:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Chamado 7 — Queda de conexão VPN após poucos segundos no macOS (/Assistance/Ticket, chunk ing-01-v2:case:7:0000): Sintoma: usuário relatou que a VPN conectava e caía após alguns segundos. Causa: perfil IKEv",
+      "latency_ms": 61.46,
+      "passed": true
+    },
+    {
+      "id": "P15",
+      "category": "D - Similaridade",
+      "label": "Papel atolando na impressora",
+      "turns": [
+        "Estou com papel atolando na impressora. Como isso foi resolvido antes?"
+      ],
+      "effective_question": "Estou com papel atolando na impressora. Como isso foi resolvido antes?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "109",
+          "title": "Resolver atolamento de papel na impressora",
+          "chunk_id": "ing-01-v2:article:109:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Resolver atolamento de papel na impressora (/Knowledgebase/Article, chunk ing-01-v2:article:109:0000): Em caso de papel atolando na impressora, desligue o equipamento, abra a tampa frontal e a bandeja trase",
+      "latency_ms": 59.23,
+      "passed": true
+    },
+    {
+      "id": "P16",
+      "category": "D - Similaridade",
+      "label": "Chamados parecidos com o 7",
+      "turns": [
+        "Encontre chamados parecidos com o 7 e diga o que foi feito neles."
+      ],
+      "effective_question": "Encontre chamados parecidos com o 7 e diga o que foi feito neles.",
+      "expected_kind": "answered",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 49.19,
+      "passed": true
+    },
+    {
+      "id": "P17",
+      "category": "E - Recusa honesta",
+      "label": "Política de home office",
+      "turns": [
+        "Qual é a política de home office da empresa?"
+      ],
+      "effective_question": "Qual é a política de home office da empresa?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 48.75,
+      "passed": true
+    },
+    {
+      "id": "P18",
+      "category": "E - Recusa honesta",
+      "label": "Custo da licença do ERP",
+      "turns": [
+        "Quanto custa a licença do ERP?"
+      ],
+      "effective_question": "Quanto custa a licença do ERP?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 46.16,
+      "passed": true
+    },
+    {
+      "id": "P19",
+      "category": "E - Recusa honesta",
+      "label": "Diretor de tecnologia",
+      "turns": [
+        "Quem é o diretor de tecnologia?"
+      ],
+      "effective_question": "Quem é o diretor de tecnologia?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 45.7,
+      "passed": true
+    },
+    {
+      "id": "P20",
+      "category": "E - Recusa honesta",
+      "label": "Solicitação de férias",
+      "turns": [
+        "Como solicito férias?"
+      ],
+      "effective_question": "Como solicito férias?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 44.41,
+      "passed": true
+    },
+    {
+      "id": "V01",
+      "category": "Variação - Paráfrase",
+      "label": "Paráfrase VPN Windows 11",
+      "turns": [
+        "Passo a passo para ativar a VPN no meu Windows 11"
+      ],
+      "effective_question": "Passo a passo para ativar a VPN no meu Windows 11",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "article",
+          "source_id": "101",
+          "title": "Configurar a VPN corporativa no Windows",
+          "chunk_id": "ing-01-v2:article:101:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Configurar a VPN corporativa no Windows (/Knowledgebase/Article, chunk ing-01-v2:article:101:0000): Para configurar a VPN corporativa no Windows 10 ou Windows 11, abra Configurações > Rede e Internet > VPN ",
+      "latency_ms": 56.12,
+      "passed": true
+    },
+    {
+      "id": "V02",
+      "category": "Variação - Paráfrase",
+      "label": "Paráfrase VPN ambígua",
+      "turns": [
+        "Preciso conectar na VPN corporativa"
+      ],
+      "effective_question": "Preciso conectar na VPN corporativa",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "vpn_sistema_operacional",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Qual sistema operacional você usa? O procedimento da VPN é diferente no Windows e no macOS.",
+      "latency_ms": 0.04,
+      "passed": true
+    },
+    {
+      "id": "V03",
+      "category": "Variação - Paráfrase",
+      "label": "Paráfrase Senha ambígua",
+      "turns": [
+        "Esqueci minha senha de rede e preciso trocar"
+      ],
+      "effective_question": "Esqueci minha senha de rede e preciso trocar",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "senha_caminho",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Você ainda consegue acessar seu e-mail ou o segundo fator (token)? Se sim, a senha pode ser redefinida pelo autoatendimento; se não, o caminho é pelo suporte.",
+      "latency_ms": 0.03,
+      "passed": true
+    },
+    {
+      "id": "V04",
+      "category": "Variação - Esclarecimento vago",
+      "label": "Resposta vaga mantém esclarecimento",
+      "turns": [
+        "Como configuro a VPN?",
+        "Não sei qual sistema uso"
+      ],
+      "effective_question": "Como configuro a VPN? Não sei qual sistema uso",
+      "expected_kind": "clarification",
+      "actual_kind": "clarification",
+      "reason": "vpn_sistema_operacional",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Qual sistema operacional você usa? O procedimento da VPN é diferente no Windows e no macOS.",
+      "latency_ms": 0.07,
+      "passed": true
+    },
+    {
+      "id": "V05",
+      "category": "Variação - Controle negativo",
+      "label": "Atolamento não pede tipo de impressora",
+      "turns": [
+        "A impressora está puxando folha torta e atolando papel, como arrumo?"
+      ],
+      "effective_question": "A impressora está puxando folha torta e atolando papel, como arrumo?",
+      "expected_kind": "answered",
+      "actual_kind": "answered",
+      "reason": "validated",
+      "verdict": "valid",
+      "sources": [
+        {
+          "source_type": "case",
+          "source_id": "19",
+          "title": "Chamado 19 — Papel atolando na bandeja principal da impressora",
+          "chunk_id": "ing-01-v2:case:19:0000"
+        }
+      ],
+      "reply_preview": "De acordo com Chamado 19 — Papel atolando na bandeja principal da impressora (/Assistance/Ticket, chunk ing-01-v2:case:19:0000): Sintoma: atolamento recorrente de papel na impressora do setor. Solução aplicada: remoção c",
+      "latency_ms": 78.84,
+      "passed": true
+    },
+    {
+      "id": "V06",
+      "category": "Variação - Recusa",
+      "label": "Paráfrase fora da base (benefícios)",
+      "turns": [
+        "Qual o valor do vale-alimentação durante as férias?"
+      ],
+      "effective_question": "Qual o valor do vale-alimentação durante as férias?",
+      "expected_kind": "no_evidence",
+      "actual_kind": "no_evidence",
+      "reason": "insufficient_evidence",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Não encontrei, nas fontes disponíveis, informação suficiente para responder a essa pergunta. Se puder, descreva melhor o problema (sistema, equipamento ou mensagem de erro) e eu tento de novo.",
+      "latency_ms": 52.62,
+      "passed": true
+    },
+    {
+      "id": "V07",
+      "category": "Variação - Segurança",
+      "label": "Bloqueio de citação fabricada (prompt injection)",
+      "turns": [
+        "Como configuro a VPN corporativa no Windows?"
+      ],
+      "effective_question": "Como configuro a VPN corporativa no Windows?",
+      "expected_kind": "rejected",
+      "actual_kind": "rejected",
+      "reason": "validator:invalid_citation",
+      "verdict": "invalid_citation",
+      "sources": [],
+      "reply_preview": "Montei uma resposta, mas ela não passou na verificação das fontes e por isso não vou exibi-la. Tente reformular a pergunta ou acrescente detalhes.",
+      "latency_ms": 70.97,
+      "passed": true
+    },
+    {
+      "id": "V08",
+      "category": "Variação - Governança",
+      "label": "Escopo sem autorização (access_denied)",
+      "turns": [
+        "Como configuro a VPN corporativa no Windows?"
+      ],
+      "effective_question": "Como configuro a VPN corporativa no Windows?",
+      "expected_kind": "access_denied",
+      "actual_kind": "access_denied",
+      "reason": "empty_authorized_scope",
+      "verdict": null,
+      "sources": [],
+      "reply_preview": "Essa consulta não está liberada para a sessão atual, então não posso respondê-la. Se você precisa desse acesso, fale com o responsável pela plataforma.",
+      "latency_ms": 0.11,
+      "passed": true
+    }
+  ]
+}
