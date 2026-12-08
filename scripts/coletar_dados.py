@@ -1,188 +1,376 @@
+"""Coleta dados do GLPI e gera um diagnóstico Markdown reproduzível."""
+
+import argparse
+import json
+import sys
 from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-import requests
-
-
-BASE_URL = "http://localhost:8080"
-
-CLIENT_ID = '92e1a8497a5136e410301a573b8282bb'
-CLIENT_SECRET = '156df3c0f488cd8be63a5ee3731568da3afa60239bed1018c8cec9f4c5355c17'
-
-GLPI_USERNAME = "glpi"
-GLPI_PASSWORD = "glpi"
+from requests.exceptions import RequestException
 
 
-# =========================================================
-# AUTENTICAÇÃO OAUTH 2.0
-# =========================================================
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-def obter_token():
-    """Obtém um access_token OAuth2 do GLPI 11."""
-    url = f"{BASE_URL}/api.php/token"
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-    payload = {
-        "grant_type": "password",
-        "client_id": CLIENT_ID,
-        "client_secret": CLIENT_SECRET,
-        "username": GLPI_USERNAME,
-        "password": GLPI_PASSWORD,
-        "scope": "api",
+from src.config import load_settings
+from src.glpi_integration.auth import GLPIAuthenticationError, fazer_login
+from src.glpi_integration.GLPI_Client import (
+    GLPIClient,
+    GLPICollection,
+    GLPIProtocolError,
+)
+
+
+def create_client():
+    """Autentica e cria o cliente comum da API v2."""
+    settings = load_settings(require_glpi=True)
+
+    tokens = fazer_login(
+        settings.glpi_client_id,
+        settings.glpi_client_secret,
+        username=settings.glpi_username,
+        password=settings.glpi_password,
+    )
+
+    return GLPIClient(
+        base_url=settings.glpi_base_url_v2,
+        access_token=tokens["access_token"],
+        refresh_token=tokens.get("refresh_token"),
+        client_id=settings.glpi_client_id,
+        client_secret=settings.glpi_client_secret,
+    )
+
+
+def extract_participants(tickets):
+    """Preserva a equipe embutida e seu vínculo com cada chamado."""
+    participants = []
+
+    for ticket in tickets:
+        team = ticket.get("team")
+
+        if not isinstance(team, list):
+            raise GLPIProtocolError(
+                f"Chamado {ticket.get('id', '<sem id>')} "
+                "sem team em formato de lista."
+            )
+
+        for member in team:
+            if not isinstance(member, dict):
+                raise GLPIProtocolError(
+                    f"Chamado {ticket.get('id', '<sem id>')} "
+                    "contém membro inválido."
+                )
+
+            participants.append({
+                "ticket_id": ticket.get("id"),
+                "participant": member,
+            })
+
+    return participants
+
+
+def collect_data(client):
+    """Lê recursos pelo cliente compartilhado, sem escrever no GLPI."""
+    tickets = client.search_all("/Assistance/Ticket")
+    categories = client.search_all("/Dropdowns/ITILCategory")
+    users = client.search_all("/Administration/User")
+    articles = client.search_all("/Knowledgebase/Article")
+    participants = extract_participants(tickets)
+
+    return {
+        "tickets": tickets,
+        "categories": categories,
+        "users": users,
+        "articles": articles,
+        "participants": participants,
+        "participants_complete": tickets.complete,
+        "participants_source": f"{tickets.endpoint} (campo team)",
     }
 
-    resp = requests.post(url, json=payload, timeout=30)
 
-    print(f"Status da autenticação: {resp.status_code}")
+def dropdown_name(value, default="Não informado"):
+    """Extrai um nome legível dos campos retornados pela API."""
+    if isinstance(value, dict):
+        return value.get("name") or str(value.get("id", default))
 
-    if not resp.ok:
-        print("Resposta do GLPI:")
-        print(resp.text)
+    if value is None or value == "":
+        return default
 
-    resp.raise_for_status()
+    return str(value)
 
-    dados = resp.json()
 
-    if "access_token" not in dados:
-        raise RuntimeError(
-            "O GLPI respondeu à autenticação, mas não retornou access_token. "
-            f"Resposta: {dados}"
+def _print_summary(name, collection):
+    """Exibe os metadados de uma coleção completa no terminal."""
+    if not collection.complete:
+        raise GLPIProtocolError(
+            f"A coleção {collection.endpoint} está incompleta."
         )
 
-    return dados["access_token"]
+    print(
+        f"{name}: {collection.total} registros "
+        f"({collection.pages} páginas; completa; "
+        f"origem {collection.endpoint})"
+    )
 
 
-# =========================================================
-# CONSULTAS À API V2
-# =========================================================
+def build_diagnostic(data):
+    """Valida as coleções e organiza as contagens sem consultar a API."""
+    totals = {}
 
-def buscar_todos(endpoint, token):
-    """Busca todos os registros de um endpoint paginado da API v2."""
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
+    for name in ("tickets", "categories", "users", "articles"):
+        collection = data.get(name)
+
+        if not isinstance(collection, GLPICollection):
+            raise GLPIProtocolError(
+                f"A coleção {name} não possui o contrato esperado."
+            )
+
+        if collection.complete is not True:
+            raise GLPIProtocolError(
+                f"A coleção {name} está incompleta."
+            )
+
+        if collection.total != len(collection):
+            raise GLPIProtocolError(
+                f"O total informado para {name} não corresponde "
+                "à quantidade de registros recebidos."
+            )
+
+        totals[name] = len(collection)
+
+    tickets = data["tickets"]
+
+    status_counts = Counter(
+        dropdown_name(ticket.get("status"))
+        for ticket in tickets
+    )
+
+    category_counts = Counter(
+        dropdown_name(ticket.get("category"))
+        for ticket in tickets
+    )
+
+    return {
+        "totals": totals,
+        "status_counts": dict(status_counts),
+        "category_counts": dict(category_counts),
     }
 
-    itens = []
-    start = 0
-    limit = 50
 
-    while True:
-        url = f"{BASE_URL}{endpoint}"
-        params = {
-            "start": start,
-            "limit": limit,
+def render_diagnostic(data, *, collected_at, glpi_version, source):
+    """Monta o Markdown somente após validar as coleções."""
+    diagnostic = build_diagnostic(data)
+
+    def table_cell(value):
+        """Evita que caracteres dos dados quebrem as tabelas Markdown."""
+        return (
+            str(value)
+            .replace("\\", "\\\\")
+            .replace("|", "\\|")
+            .replace("\n", " ")
+            .replace("\r", " ")
+        )
+
+    lines = [
+        "# Diagnóstico do laboratório GLPI",
+        "",
+        f"- Coleta concluída em: {table_cell(collected_at)}",
+        f"- Versão GLPI informada: {table_cell(glpi_version)}",
+        f"- Origem: {table_cell(source)}",
+        "- Escopo: registros retornados pelas rotas, sem filtros locais.",
+        "- Não há descarte local de chamados da lixeira.",
+        "- Os números são calculados sobre a coleta, não copiados do seed.",
+        "",
+        "## Totais e origem das coleções",
+        "",
+        "| Recurso | Total | Páginas | Endpoint |",
+        "| --- | ---: | ---: | --- |",
+    ]
+
+    labels = {
+        "tickets": "Chamados",
+        "categories": "Categorias",
+        "users": "Usuários",
+        "articles": "Artigos",
+    }
+
+    for key, label in labels.items():
+        collection = data[key]
+        total = diagnostic["totals"][key]
+        endpoint = table_cell(collection.endpoint)
+
+        lines.append(
+            f"| {label} | {total} | {collection.pages} | {endpoint} |"
+        )
+
+    distributions = (
+        ("Distribuição por status", "Status", "status_counts"),
+        ("Distribuição por categoria", "Categoria", "category_counts"),
+    )
+
+    for title, column, key in distributions:
+        lines.extend([
+            "",
+            f"## {title}",
+            "",
+            f"| {column} | Quantidade |",
+            "| --- | ---: |",
+        ])
+
+        counts = diagnostic[key]
+
+        if not counts:
+            lines.append("| Sem registros | 0 |")
+        else:
+            for name, count in sorted(counts.items()):
+                lines.append(f"| {table_cell(name)} | {count} |")
+
+    examples = (
+        (
+            "Exemplo JSON de chamado",
+            "tickets",
+            (
+                "id", "name", "content", "status", "category",
+                "date", "date_solve", "date_close", "is_deleted",
+            ),
+        ),
+        (
+            "Exemplo JSON de artigo",
+            "articles",
+            ("id", "name", "content", "date_mod"),
+        ),
+    )
+
+    for title, key, fields in examples:
+        lines.extend(["", f"## {title}", ""])
+
+        if not data[key]:
+            lines.append("Coleção vazia nesta coleta; não há amostra.")
+            continue
+
+        record = data[key][0]
+        sample = {
+            field: record[field]
+            for field in fields
+            if field in record
         }
 
-        resp = requests.get(
-            url,
-            headers=headers,
-            params=params,
-            timeout=30,
-        )
+        # Preserva os campos e omite os textos do título e do conteúdo.
+        for field in ("name", "content"):
+            if isinstance(sample.get(field), str):
+                sample[field] = "<texto omitido>"
 
-        # A API pode responder 200 (coleção completa) ou 206 (página parcial).
-        # Tratar qualquer 2xx como sucesso deixa o código compatível com ambos.
-        if not 200 <= resp.status_code < 300:
-            print(f"Erro ao consultar {endpoint}: HTTP {resp.status_code}")
-            print(resp.text)
-            resp.raise_for_status()
+        lines.extend([
+            "Campos selecionados do primeiro registro da listagem.",
+            "Os textos de `name` e `content` foram omitidos.",
+            "",
+            "```json",
+            json.dumps(sample, ensure_ascii=False, indent=2),
+            "```",
+        ])
 
-        dados = resp.json()
-
-        if isinstance(dados, list):
-            lista = dados
-        elif isinstance(dados, dict):
-            lista = dados.get("data", [])
-        else:
-            lista = []
-
-        if not lista:
-            break
-
-        itens.extend(lista)
-
-        # HTTP 200 normalmente indica que o que foi pedido já cobriu toda a
-        # coleção. Também paramos quando vier menos registros que o limite.
-        if resp.status_code == 200 or len(lista) < limit:
-            break
-
-        start += limit
-
-    return itens
+    return "\n".join(lines) + "\n"
 
 
-def nome_dropdown(valor, padrao="Não informado"):
-    """Extrai um nome legível de dropdowns expandidos da API v2."""
-    if isinstance(valor, dict):
-        return valor.get("name") or str(valor.get("id", padrao))
+def save_diagnostic(data, output_path, **metadata):
+    """Valida, monta e publica o relatório sem gravar conteúdo parcial."""
+    content = render_diagnostic(data, **metadata)
 
-    if valor is None or valor == "":
-        return padrao
+    destination = Path(output_path).resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
 
-    return str(valor)
-
-
-# =========================================================
-# EXECUÇÃO
-# =========================================================
-
-def main():
-    print("Autenticando via OAuth 2.0...")
+    temporary_path = None
 
     try:
-        token = obter_token()
-        print("Token obtido com sucesso!\n")
-    except requests.RequestException as e:
-        print(f"Erro HTTP ao obter token: {e}")
-        return
-    except Exception as e:
-        print(f"Erro ao obter token: {e}")
-        return
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(content)
 
-    print("Buscando chamados (Tickets)...")
+        temporary_path.replace(destination)
 
-    try:
-        chamados = buscar_todos(
-            "/api.php/v2/Assistance/Ticket",
-            token,
-        )
-    except requests.RequestException as e:
-        print(f"Erro ao buscar chamados: {e}")
-        return
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
-    print(f"Total de chamados encontrados: {len(chamados)}")
+    return destination
 
-    # Na API v2, status e category vêm como objetos {id, name}.
-    status_contagem = Counter(
-        nome_dropdown(ticket.get("status"))
-        for ticket in chamados
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Gera o diagnóstico reproduzível do laboratório GLPI."
     )
 
-    categoria_contagem = Counter(
-        nome_dropdown(ticket.get("category"))
-        for ticket in chamados
+    parser.add_argument(
+        "--glpi-version",
+        required=True,
+        help="Versão da instância GLPI, conferida pelo operador.",
     )
 
-    print("\n--- DISTRIBUIÇÃO POR STATUS ---")
-    for status, qtd in sorted(status_contagem.items()):
-        print(f"{status}: {qtd}")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=PROJECT_ROOT / "docs" / "diagnostico-glpi.md",
+        help="Caminho do relatório Markdown.",
+    )
 
-    print("\n--- DISTRIBUIÇÃO POR CATEGORIA ---")
-    for categoria, qtd in sorted(categoria_contagem.items()):
-        print(f"{categoria}: {qtd}")
+    args = parser.parse_args(argv)
+    glpi_version = args.glpi_version.strip()
 
-    print("\nBuscando artigos da Base de Conhecimento...")
+    if not glpi_version:
+        parser.error("--glpi-version não pode ser vazio.")
 
     try:
-        artigos = buscar_todos(
-            "/api.php/v2/Knowledgebase/Article",
-            token,
-        )
-    except requests.RequestException as e:
-        print(f"Erro ao buscar artigos: {e}")
-        return
+        settings = load_settings(require_glpi=True)
+        client = create_client()
+        data = collect_data(client)
 
-    print(f"Total de artigos encontrados: {len(artigos)}")
+        collected_at = datetime.now(
+            settings.timezone
+        ).isoformat(timespec="seconds")
+
+        report_path = save_diagnostic(
+            data,
+            args.output,
+            collected_at=collected_at,
+            glpi_version=glpi_version,
+            source=settings.glpi_base_url_v2,
+        )
+
+    except (
+        GLPIAuthenticationError,
+        GLPIProtocolError,
+        RequestException,
+        OSError,
+        ValueError,
+    ) as exc:
+        print(
+            f"Falha ao gerar o diagnóstico ({type(exc).__name__}). "
+            "Nenhum relatório novo foi publicado.",
+            file=sys.stderr,
+        )
+        return 1
+
+    _print_summary("Chamados", data["tickets"])
+    _print_summary("Categorias", data["categories"])
+    _print_summary("Usuários", data["users"])
+    _print_summary("Artigos", data["articles"])
+
+    print(f"\nRelatório salvo em: {report_path}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
+

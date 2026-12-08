@@ -1,6 +1,10 @@
-# Armazenamento do índice
+# Armazenamento do índice (histórico substituído pela ING-03)
 
-## Decisão
+> **Nota arquitetural (Alternativa C vigente):** a proposta inicial abaixo (`data/indice.sqlite3` e contrato em português `artigo_id/titulo/texto/url/vetor` sobre `app/`) foi **substituída** na Alternativa C pelo `LocalIndexStore` (`src/rag/local_index.py`), que persiste gerações imutáveis separadas por coleção (`data/index/article/` e `data/index/case/`) com matriz `vectors.npy` (`float32`, 384 dimensões, sem pickle), `catalog.json`, `manifest.json` e ponteiro atômico `ACTIVE`. O SQLite é utilizado apenas para sessões, checkpoints, controle de execução e ledgers de sincronização. Consulte a implementação vigente em [ING-03](ING-03.md) e a arquitetura consolidada em [FIN-03](FIN-03.md).
+
+## Histórico anterior à ING-03
+
+### Decisão inicial
 
 Guardar o índice em `data/indice.sqlite3`, usando `sqlite3` da biblioteca padrão
 Python. O arquivo persiste entre execuções; a busca carrega os trechos/vetores

@@ -1,14 +1,27 @@
-# Para rodar a DB
-Docker Desktop
-Docker Compose
-wls (Se for windowns) // Opcional
+# GLPI-01 — versões fixadas para validação de instalação limpa.
+# Python do projeto: CPython 3.14 (64 bits), conforme .python-version.
+# Dependências diretas fixadas; evidências por ambiente em docs/FIN-01.md.
 
-# Requisitos para rodar o projeto
-Python 3
-requests
-dotenv
-os
-Pathlib
+# Protótipo atual: requisições, configuração, busca e fuso horário.
+requests==2.34.2
+python-dotenv==1.2.4
+sentence-transformers==6.1.0
+tzdata==2026.4
 
-# Para testes de RAG
-scikit-learn
+# ING-02: vetores em memória, cache da revisão fixa e medição de RSS.
+numpy==2.5.4
+huggingface-hub==1.33.0
+psutil==7.2.2
+
+# Stack integrada do MVP (LangChain, LangGraph e checkpoint SQLite).
+html2text==2025.4.15
+# chromadb removido: o MVP usa índice local (src/rag/local_index.py), ver ING-03.
+langchain==1.4.6
+langgraph==1.2.12
+langchain-google-genai==4.4.2
+langgraph-checkpoint-sqlite==3.1.2
+
+# Testes automatizados e prova de conceito lexical.
+pytest==9.1.1
+scikit-learn==1.9.1
+filelock==4.2.10  # serializa retomadas LangGraph entre processos locais

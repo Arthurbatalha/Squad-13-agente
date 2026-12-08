@@ -7,4 +7,14 @@ docs/superpowers/
 __pycache__/
 *.pyc
 venv/
+.venv/
 .env
+settings.json/
+data/chroma/
+data/index/
+data/article_sync.lock.sqlite3
+data/article_sync_runs.sqlite3
+task-docs/
+data/agent_state.sqlite3-shm
+data/agent_state.sqlite3-wal
+data/

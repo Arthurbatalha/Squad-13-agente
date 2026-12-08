@@ -47,16 +47,13 @@ dele. Ainda assim precisa da API habilitada (ver seção acima).
   ambos os casos o header `Content-Range: <inicio>-<fim>/<total>` vem
   presente. **Trate qualquer código 200–299 como sucesso** — é a regra que
   cobre os dois casos e não quebra quando a base cresce.
-- **Não existe filtro server-side.** Confirmado ao vivo contra os 300
-  chamados: `?filter=status==1` e `?status=1` são **ignorados
-  silenciosamente** — a resposta continua sendo a listagem inteira
-  (paginada), sem nenhum erro. A sintaxe com colchetes (`?filter[status]=1`)
-  se comporta diferente: devolve `400 ERROR_INVALID_PARAMETER`, porque é
-  interpretada como uma consulta RSQL malformada, não como um filtro por
-  campo. Nas três formas, o resultado é o mesmo na prática: não tem como
-  pedir ao servidor "só os chamados abertos" ou "só os de rede". Pagine a
-  coleção inteira (`start`/`limit`) e filtre/agregue no código do seu
-  próprio agente.
+- **Filtros dependem da sintaxe e da rota.** Os ensaios históricos com
+  `?filter=status==1` e `?status=1` foram ignorados; isso não demonstra ausência
+  geral de filtros. A API v2 prevê RSQL, que exige validação da sintaxe e do
+  contrato da rota. No MVP da Alternativa C, QueryService coleta integralmente
+  com paginação, aplica autorização e calcula filtros/agregações em Python.
+  RSQL permanece uma possibilidade posterior; não substitua a coleta atual sem
+  provar completude e equivalência das permissões e resultados.
 - A API legada `/apirest.php` **não existe** nesta instalação (não há
   `apirest.php` nem `api.php` como arquivo físico em `public/`; tudo é
   roteado via `index.php`/Symfony). Não use.
@@ -141,6 +138,76 @@ um por pessoa envolvida no chamado, no formato:
 responsável. Um chamado pode ter os dois papéis ocupados pela mesma
 pessoa — confira o `id`/`name` de cada entrada antes de assumir que são
 pessoas diferentes.
+
+## Contrato de leitura do cliente compartilhado
+
+As leituras do coletor usam `GLPIClient.search_all()` para chamados,
+categorias (`/Dropdowns/ITILCategory`), usuários (`/Administration/User`)
+e artigos (`/Knowledgebase/Article`). Participantes são extraídos do campo
+`team` já embutido nos chamados e mantêm o `ticket_id` e o objeto original
+do membro, incluindo `role`, `id`, `name` e os demais campos recebidos.
+Nenhum campo do chamado é projetado ou normalizado: `is_deleted`, `date`,
+`date_solve`, `date_close`, valores `team` e seus offsets são preservados.
+Não há filtro local que descarte chamados da lixeira.
+
+O cliente aceita somente HTTP 200 ou 206 para listagens e exige que a
+resposta JSON seja uma lista de objetos. Em respostas 206, valida
+`Content-Range`, o offset e a quantidade de registros antes de buscar a
+próxima página. Página 206 vazia, intervalo inconsistente, IDs repetidos,
+JSON inesperado ou falha de transporte interrompem a operação com erro;
+uma coleção parcial nunca é retornada como resultado completo. HTTP 200
+com lista vazia é uma coleção vazia válida.
+
+O retorno de `search_all()` continua compatível com `list` e expõe
+`complete`, `total`, `pages` e `endpoint`. `complete` só é verdadeiro para
+uma coleta que terminou sem lacunas; `total` é o total indicado pela API
+quando há `Content-Range`. `get_by_id()` usa o mesmo transporte/autenticação
+e exige HTTP 200 com um objeto JSON não vazio.
+
+### Amostra de contrato e origem
+
+A forma abaixo representa o contrato observado na instância GLPI 11.0.8 do
+lab local. Em leitura somente GET realizada em 2026-10-24 contra
+`http://localhost:8080/api.php/v2`, o cliente recebeu 300 chamados em 12
+páginas, 6 categorias e 21 usuários; todas as três coleções foram completas.
+As rotas de detalhe de chamado, categoria e usuário também retornaram objeto
+JSON via `get_by_id()`. Nos 300 chamados, `team` era lista e foram observados
+os papéis `requester` e `assigned` (568 vínculos no total). O detalhe de
+chamado continha `is_deleted`, `date`, `date_solve` e `date_close`; os três
+valores de data presentes no detalhe consultado tinham offset explícito.
+Nenhum valor de identidade ou conteúdo do chamado foi gravado neste registro.
+
+A amostra estrutural abaixo omite valores reais de identidade. Seus valores
+de data/ID são ilustrativos; o que foi verificado ao vivo são os campos e
+formatos descritos acima:
+
+```json
+{
+  "id": 123,
+  "date": "2025-01-15 09:30:00",
+  "date_solve": null,
+  "date_close": null,
+  "is_deleted": false,
+  "team": [
+    {
+      "role": "requester",
+      "id": 7,
+      "type": "User",
+      "name": "<identidade omitida>"
+    },
+    {
+      "role": "assigned",
+      "id": 8,
+      "type": "User",
+      "name": "<identidade omitida>"
+    }
+  ]
+}
+```
+
+Os campos `date`, `date_solve`, `date_close` e `is_deleted` são mantidos sem
+transformação. As datas devem ser preservadas como retornadas pelo GLPI, sem
+remover offset ou assumir conversão de fuso.
 
 ## Timeline (comentários e solução)
 

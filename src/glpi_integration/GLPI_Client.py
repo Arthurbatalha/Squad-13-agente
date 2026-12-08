@@ -1,13 +1,52 @@
-from src.glpi_integration.auth import fazer_login, renovar_token
+import sys
+from pathlib import Path
+import re
+
+RAIZ_PROJETO = Path(__file__).resolve().parents[2]
+if str(RAIZ_PROJETO) not in sys.path:
+    sys.path.insert(0, str(RAIZ_PROJETO))
+
+from src.glpi_integration.auth import (
+    REQUEST_TIMEOUT_SECONDS,
+    GLPIAuthenticationError,
+    GLPIProtocolError,
+    fazer_login,
+    renovar_token,
+)
 import requests
-from dotenv import load_dotenv
-import os
+from src.config import load_settings
 import logging
 
 class TicketRequesterAssignError(RuntimeError):
-    def __init__(self, ticket_id, message):
+    def __init__(self, ticket_id, message, *, outcome_uncertain=False):
         self.ticket_id = ticket_id
+        self.outcome_uncertain = outcome_uncertain
         super().__init__(message)
+
+
+class GLPIWriteOutcomeUnknownError(ConnectionError):
+    """A write may have reached GLPI; check remote state before retrying."""
+
+
+class GLPITicketUnconfirmedError(GLPIWriteOutcomeUnknownError):
+    """A criação não devolveu um ID confirmável; o ticket PODE ter sido criado."""
+
+
+def _is_positive_int(value):
+    # type() is int exclui bool (True seria aceito como ID 1 por isinstance).
+    return type(value) is int and value > 0
+
+
+class GLPICollection(list):
+    """A complete paginated collection, retaining list compatibility."""
+
+    def __init__(self, endpoint, items, total, pages):
+        super().__init__(items)
+        self.endpoint = endpoint
+        self.total = total
+        self.pages = pages
+        self.complete = True
+
 
 class GLPIClient:
 
@@ -31,57 +70,184 @@ class GLPIClient:
 
         return header
 
-    #Motor para requests com verificação de validade de token 
+    def _send_request(self, method, url, kwargs):
+        try:
+            if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                kwargs["allow_redirects"] = False
+            response = requests.request(method, url, **kwargs)
+            if kwargs.get("allow_redirects") is False and 300 <= response.status_code < 400:
+                raise GLPIWriteOutcomeUnknownError("Redirecionamento durante escrita.")
+            return response
+        except requests.exceptions.RequestException as exc:
+            if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+                raise GLPIWriteOutcomeUnknownError(
+                    "A conexão falhou durante uma escrita; o resultado no GLPI é incerto. "
+                    "Verifique o estado remoto antes de tentar novamente."
+                ) from exc
+            raise ConnectionError("Não foi possível comunicar com o servidor do GLPI.") from exc
+
     def _secure_request(self, method, url, **kwargs):
-
+        """Renew once after 401; never retry transport failures automatically."""
         kwargs["headers"] = self.create_header(method)
-        kwargs["timeout"] = 10
+        kwargs["timeout"] = REQUEST_TIMEOUT_SECONDS
+        response = self._send_request(method, url, kwargs)
 
-        response = requests.request(method, url, **kwargs)
+        if response.status_code != 401:
+            response.raise_for_status()
+            return response
+
+        logging.info("GLPI rejeitou o access token; tentando uma renovação.")
+        if not self.refresh_token:
+            raise GLPIAuthenticationError("Refresh token ausente; sessão não renovada.")
+
+        new_data = renovar_token(self.client_id, self.client_secret, self.refresh_token)
+        if not isinstance(new_data, dict):
+            raise GLPIProtocolError("Resposta de renovação do GLPI inválida.")
+
+        access_token = new_data.get("access_token")
+        refresh_token = new_data.get("refresh_token", self.refresh_token)
+        if not isinstance(access_token, str) or not access_token.strip():
+            raise GLPIProtocolError("Resposta de renovação sem access_token válido.")
+        if not isinstance(refresh_token, str) or not refresh_token.strip():
+            raise GLPIProtocolError("Resposta de renovação sem refresh_token válido.")
+
+        self.token = access_token
+        self.refresh_token = refresh_token
+        kwargs["headers"] = self.create_header(method)
+        response = self._send_request(method, url, kwargs)
 
         if response.status_code == 401:
-            logging.info("Token Expirado. Auto refreshing em ação...")
-
-            new_data = renovar_token(self.client_id, self.client_secret, self.refresh_token)
-
-            self.token = new_data["access_token"]
-            self.refresh_token = new_data["refresh_token"]
-
-            kwargs["headers"] = self.create_header(method)
-
-            response = requests.request(method, url, **kwargs)
+            raise GLPIAuthenticationError(
+                "GLPI rejeitou a requisição após a renovação; nenhuma nova tentativa foi feita."
+            )
 
         response.raise_for_status()
         return response
 
-    #Metodo para a coleta de dados de um endpoit
+    @staticmethod
+    def _decode_collection(response, endpoint):
+        try:
+            items = response.json()
+        except ValueError as exc:
+            raise GLPIProtocolError(
+                f"Resposta JSON inválida ao listar {endpoint}."
+            ) from exc
+
+        if not isinstance(items, list):
+            raise GLPIProtocolError(
+                f"Resposta inválida ao listar {endpoint}: era esperada uma lista."
+            )
+        if any(not isinstance(item, dict) for item in items):
+            raise GLPIProtocolError(
+                f"Resposta inválida ao listar {endpoint}: item não é um objeto."
+            )
+        return items
+
+    @staticmethod
+    def _content_range(response, endpoint, requested_start, item_count):
+        content_range = response.headers.get("Content-Range")
+        match = re.fullmatch(r"(\d+)-(\d+)/(\d+)", content_range or "")
+        if not match:
+            raise GLPIProtocolError(
+                f"Resposta parcial de {endpoint} sem Content-Range válido."
+            )
+
+        range_start, range_end, total = map(int, match.groups())
+        if (
+            range_start != requested_start
+            or range_end < range_start
+            or range_end >= total
+            or range_end - range_start + 1 != item_count
+        ):
+            raise GLPIProtocolError(
+                f"Content-Range inconsistente ao listar {endpoint}."
+            )
+        return range_end, total
+
+    # Método para a coleta de todos os dados de um endpoint
     def search_all(self, endpoint, start=0, limit=25):
-        all_calls = []
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+            raise ValueError("start deve ser um inteiro não negativo.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValueError("limit deve ser um inteiro positivo.")
+
+        items = []
+        seen_ids = set()
+        pages = 0
+        expected_total = None
+        initial_start = start
 
         while True:
-
-            try:
-                response = self._secure_request(
-                    "GET",
-                    f"{self.base_url}{endpoint}",
-                    params={"start": start, "limit": limit}
+            response = self._secure_request(
+                "GET",
+                f"{self.base_url}{endpoint}",
+                params={"start": start, "limit": limit},
+            )
+            pages += 1
+            if response.status_code not in (200, 206):
+                raise GLPIProtocolError(
+                    f"Status HTTP inesperado ao listar {endpoint}: "
+                    f"{response.status_code}."
                 )
 
-            except requests.exceptions.RequestException as e:
-                logging.error(f"Falha de comunicação no search_all: {e}")
-                raise ConnectionError(f"Erro ao buscar dados no GLPI: {e}")
-            
-            calls_frag = response.json()
+            page = self._decode_collection(response, endpoint)
+            if response.status_code == 200:
+                content_range = response.headers.get("Content-Range")
+                if content_range:
+                    range_end, total = self._content_range(
+                        response, endpoint, start, len(page)
+                    )
+                    if range_end + 1 != total:
+                        raise GLPIProtocolError(
+                            f"Resposta HTTP 200 incompleta ao listar {endpoint}."
+                        )
+                    if expected_total is not None and expected_total != total:
+                        raise GLPIProtocolError(
+                            f"Total de registros mudou durante a leitura de {endpoint}."
+                        )
+                    expected_total = total
+            else:
+                if not page:
+                    raise GLPIProtocolError(
+                        f"Página HTTP 206 vazia ao listar {endpoint}; "
+                        "não é possível confirmar a completude."
+                    )
+                if len(page) > limit:
+                    raise GLPIProtocolError(
+                        f"Página maior que o limite solicitado ao listar {endpoint}."
+                    )
+                range_end, total = self._content_range(
+                    response, endpoint, start, len(page)
+                )
+                if expected_total is not None and expected_total != total:
+                    raise GLPIProtocolError(
+                        f"Total de registros mudou durante a leitura de {endpoint}."
+                    )
+                expected_total = total
 
-            all_calls.extend(calls_frag)
+            for item in page:
+                item_id = item.get("id")
+                if isinstance(item_id, (str, int)) and not isinstance(item_id, bool):
+                    normalized_id = str(item_id)
+                    if normalized_id in seen_ids:
+                        raise GLPIProtocolError(
+                            f"Registro duplicado na paginação de {endpoint}."
+                        )
+                    seen_ids.add(normalized_id)
 
-            if len(calls_frag) == limit:
-                start += limit
+            items.extend(page)
 
-            if len(calls_frag) < limit or response.status_code == 200:
-                break
+            if response.status_code == 200:
+                total = expected_total if expected_total is not None else len(items)
+                if total != initial_start + len(items):
+                    raise GLPIProtocolError(
+                        f"Quantidade recebida não corresponde ao total de {endpoint}."
+                    )
+                return GLPICollection(endpoint, items, total, pages)
 
-        return all_calls
+            if range_end + 1 == expected_total:
+                return GLPICollection(endpoint, items, expected_total, pages)
+            start = range_end + 1
 
     #Método para atualizar informações de um ticket
     def update_ticket(self, ticket_id, data):
@@ -133,7 +299,7 @@ class GLPIClient:
             response = self._secure_request(
                 "POST",
                 url,
-                json={"content": text}
+                json={"content": text, "is_private": False}
             )
 
             if response.text.strip():
@@ -144,22 +310,36 @@ class GLPIClient:
             logging.error(f"Falha em adicionar FollowUp ao ticket: {e}")
             raise ConnectionError(f"Erro ao adicionar FollowUp: {e}")
 
-    #Método para coletar dados de id específico
+    # Método para coletar dados de id específico
     def get_by_id(self, endpoint, item_id):
 
         url = f"{self.base_url}{endpoint}/{item_id}"
 
+        response = self._secure_request("GET", url)
+        if response.status_code != 200:
+            raise GLPIProtocolError(
+                f"Status HTTP inesperado ao consultar {endpoint}/{item_id}: "
+                f"{response.status_code}."
+            )
+
         try:
+            item = response.json()
+        except ValueError as exc:
+            raise GLPIProtocolError(
+                f"Resposta JSON inválida ao consultar {endpoint}/{item_id}."
+            ) from exc
+        if not isinstance(item, dict) or not item:
+            raise GLPIProtocolError(
+                f"Resposta inválida ao consultar {endpoint}/{item_id}: "
+                "era esperado um objeto."
+            )
+        return item
 
-            response = self._secure_request("GET", url)
-
-            if response.text.strip():
-                return response.json()
-            return {}
-
-        except requests.exceptions.RequestException as e:
-            logging.error(f"Falha na pesquisa por item. Detalhes: {e}")
-            raise ConnectionError(f"Erro, falha ao encontrar id. {e}")
+    # Método dedicado para leitura da Timeline (retorna lista, não objeto)
+    def get_timeline(self, ticket_id):
+        if type(ticket_id) is not int or ticket_id <= 0:
+            raise ValueError("ticket_id deve ser um inteiro positivo.")
+        return self.search_all(f"/Assistance/Ticket/{ticket_id}/Timeline")
 
     #Método para adicionar ticket
     def add_ticket(self, title, content, category_id, priority=3):
@@ -179,15 +359,21 @@ class GLPIClient:
                 }
             )
 
-            if not response.text.strip():
-                raise requests.exceptions.RequestException("Resposta do GLPI vazia, ID do ticket não recebido")
+            try:
+                data = response.json() if response.text.strip() else None
+            except ValueError as exc:
+                raise GLPITicketUnconfirmedError(
+                    "Resposta do GLPI não é JSON; o ticket pode ter sido criado. "
+                    "Verifique o GLPI antes de tentar novamente."
+                ) from exc
 
-            ticket_id = response.json().get("id")
+            if not isinstance(data, dict) or not _is_positive_int(data.get("id")):
+                raise GLPITicketUnconfirmedError(
+                    "GLPI não retornou um objeto com id válido; o ticket pode ter sido criado. "
+                    "Verifique o GLPI antes de tentar novamente."
+                )
 
-            if not isinstance(ticket_id, int) or ticket_id <= 0:
-                raise requests.exceptions.RequestException("GLPI não retornou id válido") 
-
-            return response.json()
+            return data
         
         except requests.exceptions.RequestException as e:
             logging.error(f"Falha ao criar ticket. Detalhes: {e}")
@@ -218,17 +404,35 @@ class GLPIClient:
             logging.error(f"Falha ao atribuir membro ao ticket. Detalhes: {e}")
             raise ConnectionError(f"Erro na atribuição de membro: {e}") from e
 
+    # Leitura dos participantes; use antes de qualquer correção de vínculo
+    def get_team_members(self, ticket_id):
+        if not _is_positive_int(ticket_id):
+            raise ValueError("ticket_id deve ser um inteiro positivo.")
+        return self.search_all(f"/Assistance/Ticket/{ticket_id}/TeamMember")
+
     #Abre o ticket atribuindo o requester
     def open_ticket(
         self, title,
-        content, category_id, 
-        user_id, priority=3
+        content, category_id,
+        user_id, priority=3,
+        on_created=None
         ):
+        """Cria o ticket uma única vez e vincula o requester.
+
+        user_id é validado antes de qualquer POST. on_created(ticket_id) roda
+        logo após a criação confirmada e antes do vínculo (para o chamador
+        persistir o recibo). Nunca recria o ticket: se o vínculo falhar sobe
+        TicketRequesterAssignError com o ticket_id.
+        """
+        if not _is_positive_int(user_id):
+            raise ValueError("user_id deve ser um inteiro positivo.")
 
         ticket = self.add_ticket(title, content, category_id, priority)
         ticket_id = ticket["id"]
 
         try:
+            if on_created is not None:
+                on_created(ticket_id)
 
             self.assign_member(
                 ticket_id,
@@ -236,6 +440,16 @@ class GLPIClient:
                 role="requester"
             )
 
+        except GLPIWriteOutcomeUnknownError as e:
+            logging.error(
+                "A atribuição de requester do ticket %s tem resultado incerto.",
+                ticket_id,
+            )
+            raise TicketRequesterAssignError(
+                ticket_id,
+                "Resultado incerto ao atribuir requester; verifique o GLPI antes de repetir.",
+                outcome_uncertain=True,
+            ) from e
         except Exception as e:
             logging.error(f"Falha ao adicionar requester no novo ticket [OBS: O ticket foi criado ID:{ticket_id}, mas o requester não foi confirmado]. Detalhes: {e}")
             raise TicketRequesterAssignError(ticket_id ,f"Erro na atribuição de requester do ticket {ticket_id}: {e}") from e
@@ -246,11 +460,10 @@ class GLPIClient:
 #Depuração e Edge Case
 if __name__ == "__main__":
     
-    load_dotenv()
-
-    CLIENT_ID = os.getenv("GLPI_CLIENT_ID")
-    CLIENT_SECRET = os.getenv("GLPI_CLIENT_SECRET")
-    BASE_URL = os.getenv("GLPI_BASE_URL_V2")
+    settings = load_settings(require_glpi=True)
+    CLIENT_ID = settings.glpi_client_id
+    CLIENT_SECRET = settings.glpi_client_secret
+    BASE_URL = settings.glpi_base_url_v2
 
     dados_login = fazer_login(CLIENT_ID, CLIENT_SECRET)
 

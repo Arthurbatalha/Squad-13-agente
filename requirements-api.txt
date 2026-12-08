@@ -1,0 +1,4 @@
+# Instalar junto com requirements.txt. Versões observadas no ambiente FIN-01.
+fastapi==0.162.4
+uvicorn[standard]==0.54.0
+httpx==0.28.1
