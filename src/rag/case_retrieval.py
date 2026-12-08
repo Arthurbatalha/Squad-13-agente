@@ -42,6 +42,7 @@ import requests
 from src.authorization import policies
 from src.authorization.policies import AccessDenied, Principal, ToolDenied
 from src.authorization.service import AuthorizationService, TICKETS, as_model_data
+from src.glpi_integration.auth import GLPIAuthenticationError
 from src.glpi_integration.GLPI_Client import GLPIProtocolError
 from src.query.service import QueryService
 from src.rag.case_preparation import (
@@ -72,6 +73,23 @@ SIMILAR_CASES_TOOL = "similar_cases"
 _SOLUTION_HEADING_RE = re.compile(
     r"(?im)(?:^\s*#+\s*solu[cç][aã]o\b|\bsolu[cç][aã]o\s*:)\s*\S+"
 )
+
+
+class _GLPISourceUnavailableError(RuntimeError):
+    """Sinaliza indisponibilidade de transporte/autenticação da API GLPI."""
+
+
+def _is_upstream_glpi_failure(exc: BaseException) -> bool:
+    if isinstance(exc, GLPIAuthenticationError):
+        return True
+    if isinstance(exc, requests.HTTPError):
+        code = getattr(getattr(exc, "response", None), "status_code", None)
+        return code in (401, 429) or (isinstance(code, int) and code >= 500)
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return True
+    if isinstance(exc, requests.RequestException):
+        return not isinstance(exc, requests.HTTPError)
+    return isinstance(exc, (ConnectionError, TimeoutError))
 
 
 def _bundle_has_solution(
@@ -377,6 +395,7 @@ class CaseRetrievalService:
             is_own = policies.is_requester(ticket, principal.user_id)
             return decision.case, is_own
         except (
+            GLPIAuthenticationError,
             requests.RequestException,
             GLPIProtocolError,
             OSError,
@@ -384,7 +403,9 @@ class CaseRetrievalService:
             TypeError,
             ValueError,
             KeyError,
-        ):
+        ) as exc:
+            if _is_upstream_glpi_failure(exc):
+                raise _GLPISourceUnavailableError(type(exc).__name__) from None
             return None
 
     def _resolve_allowed_case_ids(
@@ -392,24 +413,32 @@ class CaseRetrievalService:
         principal: Principal,
         source_ids: set[int],
         case_hashes: Mapping[int, str | None],
-    ) -> tuple[frozenset[int], dict[int, tuple[PreparedCase, bool]]]:
-        """Valida elegibilidade/hash atual e guarda metadados vivos para projeção."""
+    ) -> tuple[frozenset[int], dict[int, tuple[PreparedCase, bool]], bool]:
+        """Valida elegibilidade/hash atual e guarda metadados vivos para projeção.
+
+        Retorna `(allowed_ids, live_cases, source_unavailable)`.
+        """
         glpi = getattr(self.authorization, "_glpi", None)
         if glpi is None:
-            return frozenset(), {}
+            return frozenset(), {}, True
 
-        # Para staff, respeita integralmente AuthorizationService.retrieval_source_ids
-        # e reaproveita a leitura viva para enriquecer os casos finais sem releitura.
         allowed: set[int] = set()
         live_cases: dict[int, tuple[PreparedCase, bool]] = {}
+        upstream_failures = 0
         for source_id in sorted(source_ids):
             expected_hash = case_hashes.get(source_id)
-            loaded = self._load_live_case_metadata(principal, source_id, expected_hash)
+            try:
+                loaded = self._load_live_case_metadata(principal, source_id, expected_hash)
+            except _GLPISourceUnavailableError:
+                upstream_failures += 1
+                if not allowed:
+                    return frozenset(), {}, True
+                continue
             if loaded is None:
                 continue
             allowed.add(source_id)
             live_cases[source_id] = loaded
-        return frozenset(allowed), live_cases
+        return frozenset(allowed), live_cases, bool(upstream_failures and not allowed)
 
     def search(
         self,
@@ -535,25 +564,42 @@ class CaseRetrievalService:
             source_ids = {c["source_id"] for c in active.corpus.chunks}
             if ticket_id is not None:
                 source_ids.discard(ticket_id)
-            if restriction is not None:
-                source_ids &= restriction
             if not source_ids:
                 return envelope(
                     [],
                     [],
                     status="no_evidence",
-                    reason="empty_authorized_scope",
+                    reason="insufficient_evidence",
                     query_used=query_text,
                 )
+            if restriction is not None:
+                source_ids &= restriction
+                if not source_ids:
+                    return envelope(
+                        [],
+                        [],
+                        status="no_evidence",
+                        reason="empty_authorized_scope",
+                        query_used=query_text,
+                    )
 
             case_hashes = {
                 c["source_id"]: c.get("projection_hash")
                 for c in active.corpus.chunks
                 if c["source_id"] in source_ids
             }
-            allowed_ids, live_cases = self._resolve_allowed_case_ids(
+            allowed_ids, live_cases, source_failed = self._resolve_allowed_case_ids(
                 principal, source_ids, case_hashes
             )
+            if source_failed:
+                return envelope(
+                    [],
+                    [],
+                    status="source_unavailable",
+                    reason="source_unavailable",
+                    query_used=query_text,
+                    incomplete=True,
+                )
             authorized_rows = [
                 idx
                 for idx, chunk in enumerate(active.corpus.chunks)
@@ -564,7 +610,7 @@ class CaseRetrievalService:
                     [],
                     [],
                     status="no_evidence",
-                    reason="empty_authorized_scope",
+                    reason="insufficient_evidence",
                     query_used=query_text,
                 )
 
