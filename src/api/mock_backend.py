@@ -55,6 +55,7 @@ _CHARACTERS = [
     StaffCharacter(id=103, name="Carla Menezes"),
     StaffCharacter(id=104, name="Diego Fontes"),
     StaffCharacter(id=105, name="Elisa Moraes"),
+    StaffCharacter(id=201, name="Fábio Andrade"),
 ]
 _DEMO_REQUESTER_ID = 201
 
@@ -113,14 +114,15 @@ class MockChatBackend:
                 {"id": 103, "username": "carla.menezes"},
                 {"id": 104, "username": "diego.fontes"},
                 {"id": 105, "username": "elisa.moraes"},
-            ], 5, 1),
+                {"id": 201, "username": "fabio.andrade"},
+            ], 6, 1),
              integration_username="glpi",
 )
 
     # ----- sessões -------------------------------------------------------
     def list_characters(self, role: str = "staff") -> list[StaffCharacter]:
         if role == "client":
-            return [_CHARACTERS[2]]
+            return [_CHARACTERS[5]]
         if role == "staff":
             return _CHARACTERS[:5]
         raise ChatBackendError("invalid_request", "Modo de demonstração inválido.", 422)

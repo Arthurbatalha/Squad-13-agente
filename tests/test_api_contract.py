@@ -60,12 +60,12 @@ def test_session_role_and_character_are_scoped_to_demo_mode(client):
     assert a["adapter"] == "mock"
     assert a["pending_action"] is None
 
-    assert [c["id"] for c in client.get("/api/characters?role=client").json()["characters"]] == [103]
-    customer = client.post("/api/sessions", json={"character_id": 103, "role": "client"})
+    assert [c["id"] for c in client.get("/api/characters?role=client").json()["characters"]] == [201]
+    customer = client.post("/api/sessions", json={"character_id": 201, "role": "client"})
     assert customer.status_code == 201
     assert customer.json()["role"] == "client"
-    assert customer.json()["character"]["id"] == 103
-    assert client.post("/api/sessions", json={"character_id": 103, "role": "staff"}).status_code == 404
+    assert customer.json()["character"]["id"] == 201
+    assert client.post("/api/sessions", json={"character_id": 201, "role": "staff"}).status_code == 404
 
 
 def test_unknown_demo_role_and_credentials_are_rejected(client):
