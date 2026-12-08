@@ -12,7 +12,7 @@ Filtros e estatísticas do MVP são determinísticos em Python após autorizaç�
 O Gemini recebe somente o contexto selecionado pelo servidor; portanto a frase
 histórica sobre processamento estritamente local não descreve a geração atual.
 
-Instalação vigente: [README](../README.md). Evidência de reprodução: [FIN-01](FIN-01.md).
+Instalação vigente: [README](../README.md). Arquitetura e rastreabilidade: [FIN-03](FIN-03.md). Evidência de reprodução: [FIN-01](FIN-01.md).
 
 ## Histórico anterior à Alternativa C
 
